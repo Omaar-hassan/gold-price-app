@@ -181,7 +181,9 @@ function OdooCard({ initial, canStoreSecrets }) {
               {field("database", "Database name", {
                 helpText: "Odoo Online: usually the part before .odoo.com",
               })}
-              {field("username", "User email")}
+              {field("username", "User email", {
+                helpText: "The login of the user who made the API key",
+              })}
               {field("apiKey", "API key", {
                 type: "password",
                 placeholder: odoo ? "Saved (leave empty to keep)" : "",
