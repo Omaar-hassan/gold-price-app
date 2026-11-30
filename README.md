@@ -406,6 +406,6 @@ This template uses [Remix](https://remix.run). The following Shopify tools are a
 
 ## Odoo (extra store)
 
-Settings → Odoo connects an Odoo database (Odoo Online on the Custom plan, Odoo.sh or self-hosted). After every price change in Shopify, the new prices are copied to Odoo products whose **Internal Reference** matches the Shopify **SKU** (only variants the app prices). Odoo products with several variants are skipped. Odoo's currency must match the Shopify store currency.
+Settings → Odoo connects an Odoo database (Odoo Online on the Custom plan, Odoo.sh or self-hosted). After every price change in Shopify, the new prices are copied to Odoo products whose **Internal Reference** matches the Shopify **SKU** (only variants the app prices). Odoo products with several variants are skipped. Odoo's currency must match the Shopify store currency. The app uses Odoo's JSON-2 API (Odoo 19 and newer, including current Odoo Online) and falls back to JSON-RPC on older versions.
 
 Add `ENCRYPTION_KEY` on Render (a long random value, 32+ characters). The Odoo API key is encrypted with it before it is stored. Changing `ENCRYPTION_KEY` later means reconnecting Odoo.
