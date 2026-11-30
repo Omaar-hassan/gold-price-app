@@ -5,6 +5,7 @@ import { json } from "@remix-run/node";
 import { authenticate } from "../shopify.server";
 import { getLiveGoldPrice, rateJumps } from "./goldPrice.server";
 import { shopifyConnector } from "./connectors/shopify.server";
+import { queueSync } from "./stores.server";
 import {
   claimPreview,
   getRun,
@@ -282,6 +283,7 @@ export async function pageAction({ request }) {
           ...result,
         });
       }
+      if (result.updated.length) queueSync(shop, store, actor);
       return json({
         intent: "apply",
         ok: true,
@@ -329,6 +331,7 @@ export async function pageAction({ request }) {
         );
       }
       if (!result.errors.length) await markUndone(run.id);
+      if (result.updated.length) queueSync(shop, store, actor);
       return json({
         intent: "undo",
         ok: true,

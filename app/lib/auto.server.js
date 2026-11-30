@@ -14,6 +14,7 @@ import { currencyProblem, rateProblem } from "./pages.server";
 import { buildPlan, karatPrices, PURITY_BY_KEY, toNumber } from "./pricing";
 import { dueSlot, nextSlot } from "./schedule";
 import { shopifyConnector } from "./connectors/shopify.server";
+import { syncConnectedStores } from "./stores.server";
 import { loadSettings, logActivity, recordRun } from "./store.server";
 
 let running = false;
@@ -199,6 +200,7 @@ async function runOne(shop, now) {
     };
   }
   await db.autoRun.update({ where: { id: row.id }, data: outcome });
+  if (outcome.updatedCount) await syncConnectedStores(shop, store, "Automatic");
   const label = {
     applied: outcome.updatedCount
       ? `Updated ${outcome.updatedCount} price${outcome.updatedCount === 1 ? "" : "s"}.`

@@ -1,3 +1,4 @@
+import { useCallback, useState } from "react";
 import { json } from "@remix-run/node";
 import { useLoaderData, useRouteError } from "@remix-run/react";
 import {
@@ -20,11 +21,14 @@ import {
   SaveBar,
   ShopAlerts,
   TimerLine,
+  usePageAction,
   useShop,
   useSettingsForm,
 } from "../components/ui";
 import { loadContext, pageAction } from "../lib/pages.server";
 import { autoSummary } from "../lib/auto.server";
+import { connectionSummary } from "../lib/stores.server";
+import { canEncrypt } from "../lib/crypto.server";
 import { PURITIES } from "../lib/pricing";
 
 export const meta = () => [{ title: "Settings · Gold Price Editor" }];
@@ -42,6 +46,8 @@ export const loader = async ({ request }) => {
   return json({
     ...ctx.common,
     auto,
+    connections: await connectionSummary(ctx.shopDomain),
+    canStoreSecrets: canEncrypt(),
     timerReady: Boolean(process.env.CRON_SECRET),
   });
 };
@@ -62,6 +68,147 @@ const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
   return { label: t, value: t };
 });
 const MAX_TIMES = 4;
+
+function OdooCard({ initial, canStoreSecrets }) {
+  const { formatDate } = useShop();
+  const [connections, setConnections] = useState(initial);
+  const odoo = connections.find((c) => c.kind === "odoo");
+  const [form, setForm] = useState({
+    url: odoo?.url || "",
+    database: odoo?.database || "",
+    username: odoo?.username || "",
+    apiKey: "",
+  });
+  const [editing, setEditing] = useState(!odoo);
+  const [notice, setNotice] = useState(null);
+  const onResult = useCallback((d) => {
+    if (d.error) return setNotice({ tone: "critical", title: d.error });
+    if (d.connections) setConnections(d.connections);
+    if (d.intent === "saveOdoo") {
+      setEditing(false);
+      setForm((f) => ({ ...f, apiKey: "" }));
+      setNotice({
+        tone: "success",
+        title: `Connected. Odoo has ${d.test.products} products for sale (${d.test.currency || "currency unknown"}).`,
+      });
+    } else if (d.intent === "sync") {
+      setNotice({ tone: "success", title: "Prices copied to Odoo." });
+    } else if (d.intent === "remove") {
+      setEditing(true);
+      setNotice({ tone: "success", title: "Odoo removed." });
+    }
+  }, []);
+  const { submit, busyIntent, busy } = usePageAction(
+    "/app/connections?_data=routes%2Fapp.connections",
+    onResult,
+  );
+  const field = (key, label, extra = {}) => (
+    <TextField
+      label={label}
+      value={form[key]}
+      onChange={(v) => setForm((f) => ({ ...f, [key]: v }))}
+      autoComplete="off"
+      {...extra}
+    />
+  );
+  return (
+    <Card>
+      <BlockStack gap="300">
+        <InlineStack align="space-between" blockAlign="center">
+          <BlockStack gap="050">
+            <Text as="h2" variant="headingMd">
+              Odoo
+            </Text>
+            <Text as="p" variant="bodySm" tone="subdued">
+              After every price update, the same new prices are copied to Odoo
+              products whose Internal Reference matches the Shopify SKU.
+            </Text>
+          </BlockStack>
+          <Badge tone={odoo ? "success" : undefined}>
+            {odoo ? "Connected" : "Not connected"}
+          </Badge>
+        </InlineStack>
+        <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+        {odoo && !editing && (
+          <BlockStack gap="200">
+            <Text as="p" variant="bodySm">
+              {odoo.url} · {odoo.database} · {odoo.username}
+            </Text>
+            <Text
+              as="p"
+              variant="bodySm"
+              tone={odoo.lastError ? "critical" : "subdued"}
+            >
+              {odoo.lastSyncAt
+                ? `Last copy: ${formatDate(odoo.lastSyncAt)} · ${odoo.lastStatus}`
+                : "No prices copied yet."}
+              {odoo.lastError ? ` · ${odoo.lastError}` : ""}
+            </Text>
+            <InlineStack gap="200">
+              <Button
+                onClick={() => submit({ intent: "sync" })}
+                loading={busyIntent === "sync"}
+                disabled={busy}
+              >
+                Copy prices now
+              </Button>
+              <Button onClick={() => setEditing(true)} disabled={busy}>
+                Change details
+              </Button>
+              <Button
+                tone="critical"
+                variant="plain"
+                onClick={() => submit({ intent: "remove", kind: "odoo" })}
+                disabled={busy}
+              >
+                Remove
+              </Button>
+            </InlineStack>
+          </BlockStack>
+        )}
+        {editing && (
+          <BlockStack gap="300">
+            {!canStoreSecrets && (
+              <Text as="p" variant="bodySm" tone="caution">
+                The server needs an ENCRYPTION_KEY before an API key can be
+                saved.
+              </Text>
+            )}
+            <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
+              {field("url", "Odoo address", {
+                placeholder: "https://mycompany.odoo.com",
+              })}
+              {field("database", "Database name", {
+                helpText: "Odoo Online: usually the part before .odoo.com",
+              })}
+              {field("username", "User email")}
+              {field("apiKey", "API key", {
+                type: "password",
+                placeholder: odoo ? "Saved (leave empty to keep)" : "",
+                helpText: "Odoo: your profile → Account Security → New API Key",
+              })}
+            </InlineGrid>
+            <InlineStack gap="200">
+              <Button
+                variant="primary"
+                onClick={() => submit({ intent: "saveOdoo", odoo: form })}
+                loading={busyIntent === "saveOdoo"}
+                disabled={busy || !canStoreSecrets}
+              >
+                Test and connect
+              </Button>
+              {odoo && (
+                <Button onClick={() => setEditing(false)} disabled={busy}>
+                  Cancel
+                </Button>
+              )}
+            </InlineStack>
+          </BlockStack>
+        )}
+      </BlockStack>
+    </Card>
+  );
+}
 
 function AutoCard({ settings, set, timeZone, timerReady, summary }) {
   const { formatDate } = useShop();
@@ -297,6 +444,10 @@ export default function Settings() {
                 summary={data.auto}
               />
               <SaveBar form={form} />
+              <OdooCard
+                initial={data.connections}
+                canStoreSecrets={data.canStoreSecrets}
+              />
             </BlockStack>
           </Layout.Section>
 
