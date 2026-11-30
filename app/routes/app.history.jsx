@@ -231,6 +231,8 @@ const ACTIVITY_LABELS = {
   restore: "Price restored",
   fix: "Product fixed",
   auto: "Automatic",
+  sync: "Copied to other store",
+  connection: "Connected stores",
 };
 
 // Who did what and when: settings changes, price updates, undo, restores, fixes.

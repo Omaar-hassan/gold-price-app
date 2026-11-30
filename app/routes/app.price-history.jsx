@@ -30,6 +30,7 @@ import {
 import { actorOf, loadContext } from "../lib/pages.server";
 import { authenticate } from "../shopify.server";
 import { shopifyConnector } from "../lib/connectors/shopify.server";
+import { queueSync } from "../lib/stores.server";
 import {
   getPriceChange,
   logActivity,
@@ -104,6 +105,7 @@ export const action = async ({ request }) => {
         { status: 502 },
       );
     await recordRun(shop, { kind: "restore", ...result });
+    queueSync(shop, store, actorOf(sessionToken));
     await logActivity(
       shop,
       actorOf(sessionToken),

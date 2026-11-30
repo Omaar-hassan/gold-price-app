@@ -11,6 +11,8 @@ export const action = async ({ request }) => {
   if (session) {
     await db.session.deleteMany({ where: { shop } });
   }
+  // Don't keep other stores' API keys after the app is removed.
+  await db.storeConnection.deleteMany({ where: { shop } });
 
   return new Response();
 };
