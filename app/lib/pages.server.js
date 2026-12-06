@@ -3,7 +3,7 @@
 // save / preview / apply / undo. Each page's route re-exports `pageAction`.
 import { json } from "@remix-run/node";
 import { authenticate } from "../shopify.server";
-import { getLiveGoldPrice, rateJumps } from "./goldPrice.server";
+import { getShopLivePrice, rateJumps } from "./goldPrice.server";
 import { shopifyConnector } from "./connectors/shopify.server";
 import { queueSync } from "./stores.server";
 import {
@@ -33,7 +33,7 @@ export async function loadContext(request) {
     loadSettings(admin, session.shop),
   ]);
   const currency = shopInfo.currency || settings.currency || "USD";
-  const live = await getLiveGoldPrice(currency);
+  const live = await getShopLivePrice(session.shop, settings, currency);
   return {
     admin,
     store,
@@ -107,6 +107,8 @@ const SETTING_LABELS = {
   profitPct: "profit",
   vat: "VAT",
   auto: "automatic updates",
+  priceSource: "gold price source",
+  priceRefreshMin: "price check interval",
 };
 
 function changedSettings(before, after) {
@@ -169,7 +171,7 @@ export async function pageAction({ request }) {
       const settings = body.settings
         ? await savePatch(shopInfo)
         : await loadSettings(admin, shop);
-      const live = await getLiveGoldPrice(shopInfo.currency);
+      const live = await getShopLivePrice(shop, settings, shopInfo.currency);
       const rateBlocked = rateProblem(shopInfo.currency, settings, live);
       if (rateBlocked)
         return json({ intent: "preview", error: rateBlocked }, { status: 503 });

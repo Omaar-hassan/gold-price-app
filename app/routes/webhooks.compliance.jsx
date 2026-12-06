@@ -22,6 +22,7 @@ export const action = async ({ request }) => {
       db.autoRun.deleteMany({ where: { shop } }),
       db.auditLog.deleteMany({ where: { shop } }),
       db.storeConnection.deleteMany({ where: { shop } }),
+      db.priceSourceKey.deleteMany({ where: { shop } }),
     ]);
   }
 

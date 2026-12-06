@@ -9,7 +9,7 @@
 // - Every run is in History and can be undone like a manual one.
 import db from "../db.server";
 import { unauthenticated } from "../shopify.server";
-import { getLiveGoldPrice, rateJumps } from "./goldPrice.server";
+import { getShopLivePrice, rateJumps } from "./goldPrice.server";
 import { currencyProblem, rateProblem } from "./pages.server";
 import { buildPlan, karatPrices, PURITY_BY_KEY, toNumber } from "./pricing";
 import { dueSlot, nextSlot } from "./schedule";
@@ -40,6 +40,11 @@ async function enabledShops() {
 // manual price per gram doesn't need the live price.
 function livePriceProblem(rows, settings, live) {
   for (const r of rows) {
+    if (
+      live.priceSource?.fallback &&
+      !(Number(settings.karatOverrides?.[r.karat]) > 0)
+    )
+      return `${live.priceSource.problem} The built-in price was not used automatically, so no prices were changed. Check Metal Rates.`;
     if (Number(settings.karatOverrides?.[r.karat]) > 0) continue;
     const metal = PURITY_BY_KEY[r.karat]?.metal || r.metal || "gold";
     const feed = live[metal];
@@ -57,7 +62,7 @@ function livePriceProblem(rows, settings, live) {
 export async function runShop(shop, admin, store, settings, shopInfo) {
   const blocked = await currencyProblem(admin, shop, shopInfo);
   if (blocked) return { status: "skipped", message: blocked };
-  const live = await getLiveGoldPrice(shopInfo.currency);
+  const live = await getShopLivePrice(shop, settings, shopInfo.currency);
   const rateBlocked = rateProblem(shopInfo.currency, settings, live);
   if (rateBlocked) return { status: "skipped", message: rateBlocked };
 

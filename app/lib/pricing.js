@@ -1,3 +1,4 @@
+import { cleanSourceId, refreshMinutes } from "./priceSources.js";
 import {
   TEMPLATES,
   TEMPLATE_BY_ID,
@@ -72,6 +73,11 @@ export const ORIGINS = ["local", "imported"];
 export const ORIGIN_LABELS = { local: "Local", imported: "Imported" };
 
 export const DEFAULT_SETTINGS = {
+  // Where the live metal price comes from (app/lib/priceSources.js). API keys are
+  // stored encrypted in the database, never in these settings.
+  priceSource: "default",
+  // Minutes between price checks for a chosen source ("" = the source's suggestion).
+  priceRefreshMin: "",
   // Extra % added on top of the global spot price (local market premium). Can be negative.
   premiumPct: 0,
   // Same for silver.
@@ -188,7 +194,15 @@ export function normalizeSettings(input = {}) {
     ? input.includeKarats.map(String).filter((k) => PURITY_KEYS.includes(k))
     : DEFAULT_SETTINGS.includeKarats;
   const usd = input.usdEgpOverride;
+  const priceSource = cleanSourceId(input.priceSource);
   return {
+    priceSource,
+    priceRefreshMin:
+      priceSource === "default" ||
+      input.priceRefreshMin === "" ||
+      input.priceRefreshMin == null
+        ? ""
+        : refreshMinutes(priceSource, input.priceRefreshMin),
     currency: /^[A-Z]{3}$/.test(String(input.currency || ""))
       ? String(input.currency)
       : "",

@@ -1,6 +1,6 @@
 import { json } from "@remix-run/node";
 import { authenticate } from "../shopify.server";
-import { getLiveGoldPrice } from "../lib/goldPrice.server";
+import { getShopLivePrice } from "../lib/goldPrice.server";
 import { loadSettings } from "../lib/store.server";
 import { shopifyConnector } from "../lib/connectors/shopify.server";
 
@@ -8,11 +8,11 @@ import { shopifyConnector } from "../lib/connectors/shopify.server";
 // store's own currency.
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
-  const shopInfo = await shopifyConnector(admin, session.shop).getStoreInfo();
-  const currency =
-    shopInfo.currency ||
-    (await loadSettings(admin, session.shop)).currency ||
-    "USD";
-  const live = await getLiveGoldPrice(currency);
+  const [shopInfo, settings] = await Promise.all([
+    shopifyConnector(admin, session.shop).getStoreInfo(),
+    loadSettings(admin, session.shop),
+  ]);
+  const currency = shopInfo.currency || settings.currency || "USD";
+  const live = await getShopLivePrice(session.shop, settings, currency);
   return json(live, { headers: { "Cache-Control": "no-store" } });
 };

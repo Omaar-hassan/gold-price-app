@@ -21,7 +21,7 @@ import {
 import { TitleBar } from "@shopify/app-bridge-react";
 import { FriendlyError } from "../components/FriendlyError";
 import { authenticate } from "../shopify.server";
-import { getLiveGoldPrice } from "../lib/goldPrice.server";
+import { getShopLivePrice } from "../lib/goldPrice.server";
 import { loadSettings, logActivity } from "../lib/store.server";
 import {
   ORIGIN_LABELS,
@@ -48,7 +48,7 @@ export const loader = async ({ request }) => {
     store.listProducts(),
   ]);
   const currency = shopInfo.currency || settings.currency || "USD";
-  const live = await getLiveGoldPrice(currency);
+  const live = await getShopLivePrice(session.shop, settings, currency);
   const prices = karatPrices(live, settings);
   const overview = productOverview(products, settings, prices, {
     taxesIncluded: shopInfo.taxesIncluded,
