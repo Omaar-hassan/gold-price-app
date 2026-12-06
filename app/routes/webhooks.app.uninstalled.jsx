@@ -13,6 +13,7 @@ export const action = async ({ request }) => {
   }
   // Don't keep other stores' API keys after the app is removed.
   await db.storeConnection.deleteMany({ where: { shop } });
+  await db.priceSourceKey.deleteMany({ where: { shop } });
 
   return new Response();
 };

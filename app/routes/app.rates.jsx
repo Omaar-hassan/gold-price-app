@@ -26,7 +26,10 @@ import {
 } from "../components/ui";
 import { loadContext, pageAction } from "../lib/pages.server";
 import { recentRates } from "../lib/goldPrice.server";
+import { savedSourceKeys } from "../lib/priceSource.server";
+import { canEncrypt } from "../lib/crypto.server";
 import { PURITIES, karatPrices } from "../lib/pricing";
+import { PriceSourceCard } from "../components/PriceSourceCard";
 
 export const meta = () => [{ title: "Metal Rates · Gold Price Editor" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
@@ -35,7 +38,12 @@ export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
 export const loader = async ({ request }) => {
   const ctx = await loadContext(request);
   const history = await recentRates(14, ctx.currency);
-  return json({ ...ctx.common, history });
+  return json({
+    ...ctx.common,
+    history,
+    savedKeys: await savedSourceKeys(ctx.shopDomain),
+    canStoreSecrets: canEncrypt(),
+  });
 };
 export const action = pageAction;
 
@@ -146,6 +154,7 @@ export default function MetalRates() {
           onDismiss={() => form.setNotice(null)}
         />
         <KaratCards prices={prices} settings={settings} />
+        <PriceSourceCard initial={data} live={live} onChanged={refresh} />
 
         <Layout>
           <Layout.Section>
@@ -157,8 +166,10 @@ export default function MetalRates() {
                   </Text>
                   <Text as="p" tone="subdued">
                     Karat price = 24k price × karat ÷ 24. 24k price = spot
-                    USD/oz ÷ 31.1035 × USD→{currency} × (1 + premium). Silver
-                    works the same way: 925 = 92.5% of the fine silver price.
+                    USD/oz ÷ 31.1035 × USD→{currency} × (1 + premium). With
+                    Edahab, the 24k price is Edahab&apos;s price per gram × (1 +
+                    premium). Silver works the same way: 925 = 92.5% of the fine
+                    silver price.
                   </Text>
                 </BlockStack>
                 <InlineGrid columns={{ xs: 1, sm: 3 }} gap="300">

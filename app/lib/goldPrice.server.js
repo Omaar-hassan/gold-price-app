@@ -7,9 +7,23 @@
 //   USD rates:  https://open.er-api.com/v6/latest/USD         (all currencies, updates daily)
 //   Fallback:   https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api  (daily XAU + all currencies)
 //
+// The merchant can pick another source on the Metal Rates page (Edahab, GoldAPI.io,
+// Metals-API, CommodityPriceAPI, goldprice.dev): see app/lib/priceSources.js. If the
+// chosen source fails and has no recent price, the built-in source is shown instead
+// with a clear warning, and automatic updates are paused (never a silent switch).
+//
 // Results are cached in memory so every dashboard poll does not hit the providers.
 
+import { createHash } from "node:crypto";
 import db from "../db.server";
+import { decrypt } from "./crypto.server";
+import {
+  DEFAULT_SOURCE,
+  SOURCE_BY_ID,
+  cleanSourceId,
+  fetchFromSource,
+  refreshMinutes,
+} from "./priceSources";
 
 const GOLD_TTL_MS = 30 * 1000;
 const FX_TTL_MS = 60 * 60 * 1000;
@@ -23,7 +37,46 @@ const cache = {
   gold: null, // { usdPerOunce, source, updatedAt, fetchedAt }
   silver: null, // { usdPerOunce, source, updatedAt, fetchedAt }
   fx: null, // { rates: { EGP: 47.6, AED: 3.67, ... }, source, updatedAt, fetchedAt }
+  // "src:<source>:<key tag>": { gold, silver, local, fetchedAt } for chosen sources.
 };
+// Last failure per cache key, so a failing (maybe paid) source is not called on
+// every dashboard poll: { at, error }.
+const failures = {};
+const FAIL_BACKOFF_MS = 5 * 60 * 1000;
+
+/** fetch for the price sources: JSON (or text) answer, error with .status on a bad status. */
+async function http(url, { method = "GET", headers = {}, body, text } = {}) {
+  const res = await fetch(url, {
+    method,
+    body,
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    headers: {
+      Accept: "application/json",
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...headers,
+    },
+  });
+  if (!res.ok) {
+    let detail = "";
+    try {
+      const data = await res.json();
+      detail =
+        data?.error?.info ||
+        data?.error?.message ||
+        (typeof data?.error === "string" ? data.error : "") ||
+        data?.message ||
+        "";
+    } catch {
+      // not JSON
+    }
+    const error = new Error(
+      `${new URL(url).hostname} responded ${res.status}${detail ? `: ${detail}` : ""}`,
+    );
+    error.status = res.status;
+    throw error;
+  }
+  return text ? res.text() : res.json();
+}
 
 async function getJson(url) {
   const res = await fetch(url, {
@@ -120,35 +173,129 @@ async function cached(key, ttl, fetcher) {
   const now = Date.now();
   const hit = cache[key];
   if (hit && now - hit.fetchedAt < ttl) return { ...hit, stale: false };
+  const failed = failures[key];
+  if (failed && now - failed.at < Math.min(ttl, FAIL_BACKOFF_MS)) {
+    if (hit) return { ...hit, stale: true, error: failed.error };
+    return { stale: true, error: failed.error };
+  }
   try {
     const fresh = { ...(await fetcher()), fetchedAt: now };
     cache[key] = fresh;
+    delete failures[key];
     return { ...fresh, stale: false };
   } catch (error) {
-    console.error(`[gold-price] ${key} fetch failed:`, error.message);
+    console.error(
+      `[gold-price] ${key.split(":").slice(0, 2).join(":")} fetch failed:`,
+      error.message,
+    );
+    failures[key] = { at: now, error: error.message };
     if (hit) return { ...hit, stale: true, error: error.message };
     return { stale: true, error: error.message };
+  }
+}
+
+const keyTag = (apiKey) =>
+  apiKey
+    ? createHash("sha256").update(String(apiKey)).digest("hex").slice(0, 12)
+    : "none";
+
+/** Forget a source's cached price and failure (after a new key is saved). */
+export function clearSourceCache(sourceId) {
+  for (const k of Object.keys(cache))
+    if (k.startsWith(`src:${sourceId}:`)) delete cache[k];
+  for (const k of Object.keys(failures))
+    if (k.startsWith(`src:${sourceId}:`)) delete failures[k];
+}
+
+/**
+ * Try a source once, without the cache: { ok, gold, silver, local } or { ok: false, error }.
+ * Used by "Test and use" before a source is switched on.
+ */
+export async function testSource(sourceId, apiKey) {
+  try {
+    const r = await fetchFromSource(sourceId, apiKey, http);
+    return { ok: true, gold: r.gold, silver: r.silver, local: r.local || null };
+  } catch (error) {
+    return { ok: false, error: error.message };
   }
 }
 
 /**
  * Returns the latest live market data, priced in `currency` (the store's Shopify
  * currency, e.g. "EGP"):
- * { currency, usdPerOunce, silverUsdPerOunce, usdRate, perGram24, gold, silver, fx, ok, fetchedAt }
- * usdRate = how many units of `currency` one US dollar buys (1 for USD).
+ * { currency, usdPerOunce, silverUsdPerOunce, usdRate, perGram24, gold, silver, fx,
+ *   priceSource, ok, fetchedAt }
+ * usdRate = how many units of `currency` one US dollar buys (1 for USD). With
+ * Edahab it is the Egyptian "gold dollar", so 24K per gram = Edahab's price.
  * fx.outdated = the rate is older than FX_MAX_AGE_MS (or missing).
+ * opts: { source, apiKey, refreshMin } = the shop's chosen source (default: built in).
+ * priceSource.fallback = the chosen source failed and the built-in one is shown.
  */
-export async function getLiveGoldPrice(currency = "EGP") {
-  const [gold, silver, fx] = await Promise.all([
-    cached("gold", GOLD_TTL_MS, fetchGold),
-    cached("silver", GOLD_TTL_MS, fetchSilver),
-    cached("fx", FX_TTL_MS, fetchFx),
+export async function getLiveGoldPrice(currency = "EGP", opts = {}) {
+  const sourceId = cleanSourceId(opts.source);
+  const meta = SOURCE_BY_ID[sourceId];
+  const fxPromise = cached("fx", FX_TTL_MS, fetchFx);
+
+  let gold = null;
+  let silver = null;
+  let local = null;
+  let problem = null;
+  if (sourceId !== DEFAULT_SOURCE) {
+    if (meta.egpOnly && currency !== "EGP") {
+      problem = `${meta.short} only has prices in Egyptian pounds (EGP), but your store uses ${currency}.`;
+    } else {
+      const ttl = refreshMinutes(sourceId, opts.refreshMin) * 60 * 1000;
+      const r = await cached(
+        `src:${sourceId}:${keyTag(opts.apiKey)}`,
+        ttl,
+        () => fetchFromSource(sourceId, opts.apiKey, http),
+      );
+      if (r.gold) {
+        const feed = (f) => ({
+          usdPerOunce: f.usdPerOunce,
+          updatedAt: f.updatedAt,
+          source: meta.short,
+          stale: Boolean(r.stale || f.stale),
+          error: r.error || null,
+        });
+        gold = feed(r.gold);
+        if (r.silver) silver = feed(r.silver);
+        local = r.local || null;
+      } else {
+        problem = `${meta.short} is not working right now (${r.error || "no price"}).`;
+      }
+    }
+  }
+  const [defaultGold, defaultSilver, fx] = await Promise.all([
+    gold ? null : cached("gold", GOLD_TTL_MS, fetchGold),
+    silver ? null : cached("silver", GOLD_TTL_MS, fetchSilver),
+    fxPromise,
   ]);
+  if (!gold) gold = defaultGold;
+  if (!silver) silver = defaultSilver;
+
   const usdPerOunce = gold.usdPerOunce || null;
   const silverUsdPerOunce = silver.usdPerOunce || null;
-  const { rate, error: rateError } = rateFor(fx, currency);
-  const usdRate = rate || null;
-  const fxUpdatedAt = currency === "USD" ? null : fx.updatedAt || null;
+  const fxFeed = (() => {
+    if (local && currency === local.currency)
+      return {
+        rate: local.usdRate,
+        source: `${meta.short} gold dollar`,
+        updatedAt: gold.updatedAt,
+        stale: gold.stale,
+        error: gold.error,
+      };
+    const { rate, error } = rateFor(fx, currency);
+    return {
+      rate,
+      source: fx.source,
+      updatedAt: fx.updatedAt,
+      stale: fx.stale,
+      error: error || fx.error,
+    };
+  })();
+  const usdRate = fxFeed.rate || null;
+  const fxUpdatedAt = currency === "USD" ? null : fxFeed.updatedAt || null;
   const outdated =
     currency !== "USD" &&
     (!usdRate ||
@@ -175,16 +322,64 @@ export async function getLiveGoldPrice(currency = "EGP") {
       error: silver.error || null,
     },
     fx: {
-      source: currency === "USD" ? "none needed" : fx.source || null,
+      source: currency === "USD" ? "none needed" : fxFeed.source || null,
       updatedAt: fxUpdatedAt,
-      stale: currency === "USD" ? false : fx.stale,
+      stale: currency === "USD" ? false : fxFeed.stale,
       outdated,
-      error: currency === "USD" ? null : rateError || fx.error || null,
+      error: currency === "USD" ? null : fxFeed.error || null,
+    },
+    priceSource: {
+      id: sourceId,
+      name: meta.name,
+      short: meta.short,
+      fallback: Boolean(problem),
+      problem,
     },
     fetchedAt: new Date().toISOString(),
   };
-  if (!gold.stale || !silver.stale) recordDailyRates(live);
+  if (!problem && (!gold.stale || !silver.stale)) recordDailyRates(live);
   return live;
+}
+
+// API keys per shop and source, decrypted, kept in memory for a few minutes.
+const keyMemo = new Map(); // "shop|source" -> { key, at }
+const KEY_MEMO_MS = 5 * 60 * 1000;
+
+async function sourceKey(shop, sourceId) {
+  const memoKey = `${shop}|${sourceId}`;
+  const hit = keyMemo.get(memoKey);
+  if (hit && Date.now() - hit.at < KEY_MEMO_MS) return hit.key;
+  let key = "";
+  try {
+    const row = await db.priceSourceKey.findUnique({
+      where: { shop_source: { shop, source: sourceId } },
+    });
+    key = row ? decrypt(row.secretEnc) : "";
+  } catch (error) {
+    console.error(
+      "[gold-price] could not read price source key:",
+      error.message,
+    );
+  }
+  keyMemo.set(memoKey, { key, at: Date.now() });
+  return key;
+}
+
+export function forgetSourceKey(shop, sourceId) {
+  keyMemo.delete(`${shop}|${sourceId}`);
+}
+
+/** The live price from the source this shop chose (settings.priceSource). */
+export async function getShopLivePrice(shop, settings, currency) {
+  const source = cleanSourceId(settings?.priceSource);
+  if (source === DEFAULT_SOURCE) return getLiveGoldPrice(currency);
+  const meta = SOURCE_BY_ID[source];
+  const apiKey = meta.needsKey ? await sourceKey(shop, source) : "";
+  return getLiveGoldPrice(currency, {
+    source,
+    apiKey,
+    refreshMin: settings.priceRefreshMin,
+  });
 }
 
 // ---------------------------------------------------------------------------

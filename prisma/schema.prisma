@@ -172,3 +172,16 @@ model StoreConnection {
 
   @@unique([shop, kind])
 }
+
+// API keys for the gold price source a shop picked on Metal Rates (GoldAPI.io,
+// Metals-API, ...). One row per shop and source, so switching back keeps the key.
+// Stored encrypted (app/lib/crypto.server.js), never sent to the browser.
+model PriceSourceKey {
+  id        Int      @id @default(autoincrement())
+  shop      String
+  source    String
+  secretEnc String
+  updatedAt DateTime @updatedAt
+
+  @@unique([shop, source])
+}

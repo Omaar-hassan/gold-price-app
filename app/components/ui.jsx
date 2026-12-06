@@ -247,6 +247,18 @@ export function ShopAlerts({ live, settings, shop, savedCurrency }) {
     );
   return (
     <>
+      {live.priceSource?.fallback && (
+        <Banner
+          tone="critical"
+          title={`${live.priceSource.short} price unavailable`}
+        >
+          <p>
+            {live.priceSource.problem} The built-in global price is shown
+            instead, and automatic updates are paused until your chosen source
+            works again. Check the Gold price source on the Metal Rates page.
+          </p>
+        </Banner>
+      )}
       {!live.ok && (
         <Banner tone="warning" title="Live price unavailable">
           <p>
