@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { json } from "@remix-run/node";
 import { Form, Link, useLoaderData, useRouteError } from "@remix-run/react";
 import { BlockStack } from "@shopify/polaris";
@@ -582,7 +582,19 @@ function TrendCard({ history, prices, settings }) {
   const last = points[points.length - 1]?.gold;
   const change = points.length > 1 ? ((last - first) / first) * 100 : null;
 
-  const W = 640;
+  // Draw at the real width so the labels never stretch on wide screens.
+  const box = useRef(null);
+  const [W, setW] = useState(640);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(([entry]) => {
+      const w = Math.round(entry.contentRect.width);
+      if (w > 0) setW(w);
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [points.length]);
   const H = 240;
   const pad = { l: 64, r: 16, t: 16, b: 28 };
   const values = points.map((p) => p.gold);
@@ -661,7 +673,7 @@ function TrendCard({ history, prices, settings }) {
           tomorrow.
         </div>
       ) : (
-        <div className="kf-chart">
+        <div className="kf-chart" ref={box}>
           <svg
             viewBox={`0 0 ${W} ${H}`}
             preserveAspectRatio="none"

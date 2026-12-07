@@ -341,6 +341,7 @@ export default function Products() {
 
   return (
     <Page
+      fullWidth
       title="Products"
       subtitle="What the app found on each product, and whether it will be priced"
       backAction={{ content: "Dashboard", url: "/app" }}
