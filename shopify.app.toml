@@ -1,7 +1,7 @@
 # Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
 
 client_id = "3f92ccfea8355429db814b3c3a8839a5"
-name = "Gold Price Editor"
+name = "KaratFlow"
 handle = "gold-price-editor-8"
 application_url = "https://gold-price-app-8ngb.onrender.com"
 embedded = true

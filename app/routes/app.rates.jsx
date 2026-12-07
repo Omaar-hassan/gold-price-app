@@ -31,7 +31,7 @@ import { canEncrypt } from "../lib/crypto.server";
 import { PURITIES, karatPrices } from "../lib/pricing";
 import { PriceSourceCard } from "../components/PriceSourceCard";
 
-export const meta = () => [{ title: "Metal Rates · Gold Price Editor" }];
+export const meta = () => [{ title: "Metal Rates · KaratFlow" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
   formMethod ? false : defaultShouldRevalidate;
 

@@ -51,6 +51,7 @@ export async function loadContext(request) {
         currency,
         currencyKnown: Boolean(shopInfo.currency),
         timeZone: shopInfo.timeZone || "UTC",
+        name: shopInfo.name || session.shop.replace(".myshopify.com", ""),
       },
     },
   };

@@ -370,7 +370,7 @@ export async function fetchShopInfo(admin, shop) {
     const data = await gql(
       admin,
       `#graphql
-      query ShopInfo { shop { currencyCode taxesIncluded ianaTimezone } }
+      query ShopInfo { shop { name currencyCode taxesIncluded ianaTimezone } }
     `,
     );
     const info = {
@@ -382,12 +382,13 @@ export async function fetchShopInfo(admin, shop) {
           ? data.shop.taxesIncluded
           : null,
       timeZone: data?.shop?.ianaTimezone || null,
+      name: data?.shop?.name || null,
     };
     if (info.currency) shopInfoCache.set(shop, { info, at: Date.now() });
     return info;
   } catch (error) {
     console.error("[gold-price] could not read shop info:", error.message);
-    return { currency: null, taxesIncluded: null, timeZone: null };
+    return { currency: null, taxesIncluded: null, timeZone: null, name: null };
   }
 }
 

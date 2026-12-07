@@ -31,7 +31,7 @@ import { connectionSummary } from "../lib/stores.server";
 import { canEncrypt } from "../lib/crypto.server";
 import { PURITIES } from "../lib/pricing";
 
-export const meta = () => [{ title: "Settings · Gold Price Editor" }];
+export const meta = () => [{ title: "Settings · KaratFlow" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
   formMethod ? false : defaultShouldRevalidate;
 
