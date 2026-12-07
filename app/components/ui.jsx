@@ -103,7 +103,7 @@ export function AppPage({ shop, title, hideHeader, children, ...pageProps }) {
   const format = useMemo(() => shopFormat(shop), [shop]);
   return (
     <ShopContext.Provider value={format}>
-      <Page title={hideHeader ? undefined : title} {...pageProps}>
+      <Page title={hideHeader ? undefined : title} fullWidth {...pageProps}>
         <TitleBar title={title} />
         {/* As raw HTML: React escapes ">" in style text on the server, which broke hydration. */}
         <style dangerouslySetInnerHTML={{ __html: STYLES }} />
