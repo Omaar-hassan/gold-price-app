@@ -19,7 +19,7 @@ import {
 import { loadContext, pageAction } from "../lib/pages.server";
 import { karatPrices } from "../lib/pricing";
 
-export const meta = () => [{ title: "Pricing · Gold Price Editor" }];
+export const meta = () => [{ title: "Pricing · KaratFlow" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
   formMethod ? false : defaultShouldRevalidate;
 

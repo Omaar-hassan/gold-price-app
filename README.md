@@ -1,4 +1,4 @@
-# Gold Price Editor
+# KaratFlow
 
 Shopify app that keeps jewelry prices in sync with the global gold price.
 

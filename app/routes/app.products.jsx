@@ -1,6 +1,11 @@
 import { useCallback, useMemo, useState } from "react";
 import { json } from "@remix-run/node";
-import { Link, useLoaderData, useRouteError } from "@remix-run/react";
+import {
+  Link,
+  useLoaderData,
+  useRouteError,
+  useSearchParams,
+} from "@remix-run/react";
 import {
   Badge,
   Banner,
@@ -35,7 +40,7 @@ import { shopFormat } from "../lib/format";
 import { actorOf } from "../lib/pages.server";
 import { shopifyConnector } from "../lib/connectors/shopify.server";
 
-export const meta = () => [{ title: "Products · Gold Price Editor" }];
+export const meta = () => [{ title: "Products · KaratFlow" }];
 
 // Read-only overview of every variant: what the app detected and whether it would
 // be priced. It never changes prices; that stays Preview -> Apply on the dashboard.
@@ -280,8 +285,13 @@ export default function Products() {
   const loaded = useLoaderData();
   const [data, setData] = useState(loaded);
   const { money } = useMemo(() => shopFormat(data.shop), [data.shop]);
-  const [tab, setTab] = useState(loaded.counts.skipped ? 2 : 0);
-  const [query, setQuery] = useState("");
+  // ?q= comes from the dashboard search box: search all products.
+  const [searchParams] = useSearchParams();
+  const initialQuery = searchParams.get("q") || "";
+  const [tab, setTab] = useState(
+    loaded.counts.skipped && !initialQuery ? 2 : 0,
+  );
+  const [query, setQuery] = useState(initialQuery);
   const [fixing, setFixing] = useState(null);
   const [notice, setNotice] = useState(null);
 
