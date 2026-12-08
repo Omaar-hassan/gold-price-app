@@ -581,12 +581,25 @@ const FIX_SAVE = `#graphql
   }
 `;
 
+const TAGS_REMOVE = `#graphql
+  mutation RemoveMakingTags($id: ID!, $tags: [String!]!) {
+    tagsRemove(id: $id, tags: $tags) { userErrors { field message } }
+  }
+`;
+const TAGS_ADD = `#graphql
+  mutation AddMakingTag($id: ID!, $tags: [String!]!) {
+    tagsAdd(id: $id, tags: $tags) { userErrors { field message } }
+  }
+`;
+
 /**
  * Save what the merchant entered in the Products screen's Fix form as metafields
  * (namespace gold_price). Metal, purity and origin go on the product (all its
  * variants); weight goes on the one variant. Never touches prices. Only the given
  * fields are written; values must already be validated.
- * fix: { metal?: "gold" | "silver", karat?: "21K" | "S925" ..., origin?: "local" | "imported", weight?: grams }
+ * fix: { metal?: "gold" | "silver", karat?: "21K" | "S925" ..., weight?: grams,
+ *        makingTag?: "making:imported", removeTags?: other making tags to take off }
+ * The making group is a product tag: removeTags are removed first, then makingTag added.
  */
 export async function saveProductFix(admin, productId, variantId, fix) {
   const metafields = [];
@@ -602,10 +615,28 @@ export async function saveProductFix(admin, productId, variantId, fix) {
   if (fix.karat) add("karat", "single_line_text_field", fix.karat);
   if (fix.origin) add("origin", "single_line_text_field", fix.origin);
   if (fix.weight) add("metal_weight", "number_decimal", fix.weight, variantId);
-  if (!metafields.length) return;
-  const result = await gql(admin, FIX_SAVE, { metafields });
-  const errors = result.metafieldsSet.userErrors;
-  if (errors?.length) throw new Error(errors.map((e) => e.message).join(", "));
+  const check = (errors) => {
+    if (errors?.length)
+      throw new Error(errors.map((e) => e.message).join(", "));
+  };
+  if (metafields.length) {
+    const result = await gql(admin, FIX_SAVE, { metafields });
+    check(result.metafieldsSet.userErrors);
+  }
+  if (fix.makingTag) {
+    if (fix.removeTags?.length) {
+      const r = await gql(admin, TAGS_REMOVE, {
+        id: productId,
+        tags: fix.removeTags,
+      });
+      check(r.tagsRemove.userErrors);
+    }
+    const a = await gql(admin, TAGS_ADD, {
+      id: productId,
+      tags: [fix.makingTag],
+    });
+    check(a.tagsAdd.userErrors);
+  }
 }
 
 // ---------------------------------------------------------------------------

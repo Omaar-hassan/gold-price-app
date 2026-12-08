@@ -57,7 +57,6 @@ export const action = pageAction;
 
 const KEYS = [
   "includeKarats",
-  "unknownOrigin",
   "warnChangePct",
   "maxRateJumpPct",
   "minPricePerPiece",
@@ -396,17 +395,6 @@ export default function Settings() {
                     Safety
                   </Text>
                   <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
-                    <Select
-                      label="Products with no origin"
-                      options={[
-                        { label: "Skip them", value: "skip" },
-                        { label: "Treat as local", value: "local" },
-                        { label: "Treat as imported", value: "imported" },
-                      ]}
-                      value={settings.unknownOrigin}
-                      onChange={(v) => set("unknownOrigin", v)}
-                      helpText="Origin picks the local or imported making charge."
-                    />
                     <TextField
                       label="Warn about changes bigger than"
                       type="number"
