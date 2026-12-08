@@ -1,5 +1,6 @@
 import { authenticate } from "../shopify.server";
 import db from "../db.server";
+import { forgetShopPlan } from "../lib/billing.server";
 
 export const action = async ({ request }) => {
   const { shop, session, topic } = await authenticate.webhook(request);
@@ -14,6 +15,7 @@ export const action = async ({ request }) => {
   // Don't keep other stores' API keys after the app is removed.
   await db.storeConnection.deleteMany({ where: { shop } });
   await db.priceSourceKey.deleteMany({ where: { shop } });
+  forgetShopPlan(shop);
 
   return new Response();
 };

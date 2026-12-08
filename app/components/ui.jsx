@@ -337,6 +337,18 @@ export function NoticeBanner({ notice, onDismiss }) {
   );
 }
 
+/** A feature the store's plan doesn't include, with a link to the Plan page. */
+export function UpgradeNotice({ message, tone = "info" }) {
+  if (!message) return null;
+  return (
+    <Banner
+      tone={tone}
+      title={message}
+      action={{ content: "See plans", url: "/app/plan" }}
+    />
+  );
+}
+
 /** Save / Discard row for settings pages. */
 export function SaveBar({ form }) {
   return (

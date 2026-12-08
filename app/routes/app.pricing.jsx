@@ -81,6 +81,7 @@ export default function Pricing() {
                 setSettings={setSettings}
                 prices={prices}
                 taxesIncluded={data.taxesIncluded}
+                canCustom={data.plan?.canCustomFormula !== false}
               />
               <MakingChargesCard
                 settings={settings}

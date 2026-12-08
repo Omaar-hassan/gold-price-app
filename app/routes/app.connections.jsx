@@ -12,6 +12,8 @@ import {
   syncConnectedStores,
 } from "../lib/stores.server";
 import { logActivity } from "../lib/store.server";
+import { getShopPlan } from "../lib/billing.server";
+import { UPGRADE } from "../lib/plans";
 
 export const action = async ({ request }) => {
   const { admin, session, sessionToken } = await authenticate.admin(request);
@@ -30,6 +32,11 @@ export const action = async ({ request }) => {
       ...extra,
     });
   try {
+    if (body.intent === "saveOdoo" || body.intent === "sync") {
+      const plan = await getShopPlan(admin, shop);
+      if (!plan.canConnect)
+        return json({ intent: body.intent, error: UPGRADE.connect });
+    }
     if (body.intent === "saveOdoo") {
       const result = await saveOdooConnection(shop, body.odoo || {});
       if (result.error)

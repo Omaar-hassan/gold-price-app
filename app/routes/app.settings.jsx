@@ -21,6 +21,7 @@ import {
   SaveBar,
   ShopAlerts,
   TimerLine,
+  UpgradeNotice,
   usePageAction,
   useShop,
   useSettingsForm,
@@ -30,6 +31,7 @@ import { autoSummary } from "../lib/auto.server";
 import { connectionSummary } from "../lib/stores.server";
 import { canEncrypt } from "../lib/crypto.server";
 import { PURITIES } from "../lib/pricing";
+import { UPGRADE } from "../lib/plans";
 
 export const meta = () => [{ title: "Settings · KaratFlow" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
@@ -69,7 +71,7 @@ const TIME_OPTIONS = Array.from({ length: 48 }, (_, i) => {
 });
 const MAX_TIMES = 4;
 
-function OdooCard({ initial, canStoreSecrets }) {
+function OdooCard({ initial, canStoreSecrets, locked }) {
   const { formatDate } = useShop();
   const [connections, setConnections] = useState(initial);
   const odoo = connections.find((c) => c.kind === "odoo");
@@ -129,6 +131,7 @@ function OdooCard({ initial, canStoreSecrets }) {
           </Badge>
         </InlineStack>
         <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+        {locked && <UpgradeNotice message={UPGRADE.connect} />}
         {odoo && !editing && (
           <BlockStack gap="200">
             <Text as="p" variant="bodySm">
@@ -212,7 +215,7 @@ function OdooCard({ initial, canStoreSecrets }) {
   );
 }
 
-function AutoCard({ settings, set, timeZone, timerReady, summary }) {
+function AutoCard({ settings, set, timeZone, timerReady, summary, locked }) {
   const { formatDate } = useShop();
   const auto = settings.auto;
   const setAuto = (patch) => set("auto", { ...auto, ...patch });
@@ -233,9 +236,11 @@ function AutoCard({ settings, set, timeZone, timerReady, summary }) {
             Apply.
           </Text>
         </BlockStack>
+        {locked && <UpgradeNotice message={UPGRADE.auto} />}
         <Checkbox
           label="Update prices automatically"
           checked={auto.enabled}
+          disabled={locked && !auto.enabled}
           onChange={(on) => setAuto({ enabled: on })}
         />
         {auto.enabled && (
@@ -444,11 +449,13 @@ export default function Settings() {
                 timeZone={data.shop.timeZone}
                 timerReady={data.timerReady}
                 summary={data.auto}
+                locked={data.plan?.canAuto === false}
               />
               <SaveBar form={form} />
               <OdooCard
                 initial={data.connections}
                 canStoreSecrets={data.canStoreSecrets}
+                locked={data.plan?.canConnect === false}
               />
             </BlockStack>
           </Layout.Section>

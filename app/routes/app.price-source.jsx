@@ -9,6 +9,9 @@ import {
   savedSourceKeys,
   chooseSource,
 } from "../lib/priceSource.server";
+import { getShopPlan } from "../lib/billing.server";
+import { UPGRADE } from "../lib/plans";
+import { DEFAULT_SOURCE } from "../lib/priceSources";
 
 export const action = async ({ request }) => {
   const { admin, session, sessionToken } = await authenticate.admin(request);
@@ -20,6 +23,11 @@ export const action = async ({ request }) => {
     return json({ error: "Invalid request." }, { status: 400 });
   }
   try {
+    if (body.intent === "use" && String(body.source || "") !== DEFAULT_SOURCE) {
+      const plan = await getShopPlan(admin, shop);
+      if (!plan.canChooseSource)
+        return json({ intent: body.intent, error: UPGRADE.source });
+    }
     const shopInfo = await shopifyConnector(admin, shop).getStoreInfo();
     if (!shopInfo.currency)
       return json({
