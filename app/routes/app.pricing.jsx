@@ -33,7 +33,9 @@ export const action = pageAction;
 const KEYS = [
   "formulas",
   "activeFormulaId",
-  "making",
+  "makingDefault",
+  "makingGroups",
+  "ungrouped",
   "wastagePct",
   "makingPct",
   "fixedFee",

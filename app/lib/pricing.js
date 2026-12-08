@@ -90,17 +90,35 @@ export const DEFAULT_SETTINGS = {
   usdEgpOverride: "",
   // Optional manual price per gram for a purity (store currency). Empty = derive from the live spot price.
   karatOverrides: Object.fromEntries(PURITY_KEYS.map((k) => [k, ""])),
-  // Workmanship (making charge) in store currency per gram, by purity and origin.
+  // OLD making charges by purity and origin (Local / Imported). Kept as saved so an
+  // older app version still reads them; pricing now uses makingDefault + makingGroups,
+  // which are created from these on first load (see normalizeMaking).
   making: Object.fromEntries(
     PURITY_KEYS.map((k) => [k, { local: 0, imported: 0 }]),
   ),
+  // Making charge (store currency per gram, by purity) for products in no group, and
+  // its discount. discount.type: "pct" (% off the making charge) or "fixed" (amount
+  // off per gram). The discount only lowers the making charge, never the metal value.
+  makingDefault: {
+    rates: Object.fromEntries(PURITY_KEYS.map((k) => [k, 0])),
+    discount: { type: "pct", value: 0 },
+  },
+  // The store's own making-charge groups. A product joins one with a Shopify tag such
+  // as "making:imported". A group rate or discount left empty ("") uses Default's.
+  // A group's discount REPLACES Default's discount (they never add up).
+  // legacyOrigin: only on groups made from the old Local / Imported setup; such a
+  // group also matches products whose origin is detected the old way.
+  makingGroups: [],
+  // Products with no group: "default" (use the Default making charge) or "skip".
+  ungrouped: "default",
   // Flat discount taken off each piece (store currency).
   discountPerPiece: 0,
   // Round the final price to the nearest N (store currency). "0.01" = no rounding.
   rounding: "1",
   // Which purities to update.
   includeKarats: [...PURITY_KEYS],
-  // What to do with products whose origin can't be detected: "skip" | "local" | "imported".
+  // OLD: products whose origin can't be detected: "skip" | "local" | "imported".
+  // Only read when migrating to makingGroups (it becomes `ungrouped`).
   unknownOrigin: "skip",
   // Changes larger than this % are flagged in the preview.
   warnChangePct: 20,
@@ -214,6 +232,7 @@ export function normalizeSettings(input = {}) {
         : String(Math.max(0, toNumber(usd, 0)) || ""),
     karatOverrides,
     making,
+    ...normalizeMaking(input, making),
     discountPerPiece: Math.max(0, toNumber(s.discountPerPiece, 0)),
     rounding: ["0.01", "1", "5", "10", "50", "100"].includes(String(s.rounding))
       ? String(s.rounding)
@@ -248,6 +267,194 @@ export function normalizeSettings(input = {}) {
         ? cleanTimes(input.auto.times)
         : DEFAULT_SETTINGS.auto.times,
     },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Making-charge groups
+// ---------------------------------------------------------------------------
+
+export const MAX_MAKING_GROUPS = 30;
+export const MAKING_TAG_PREFIX = "making:";
+// Tag that puts a product on the Default making charge on purpose (it beats old
+// origin detection, e.g. a title that says "Italian").
+export const DEFAULT_MAKING_TAG = "making:default";
+
+/** "Italian Handmade" -> "making:italian-handmade". Accepts "making:x" or "x". */
+export function makingTag(text) {
+  const raw = String(text ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^making\s*:\s*/, "");
+  const slug = raw
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return slug ? `${MAKING_TAG_PREFIX}${slug}` : "";
+}
+
+function cleanDiscount(d, allowEmpty) {
+  const type = d?.type === "fixed" ? "fixed" : "pct";
+  const v = d?.value;
+  if (allowEmpty && (v === "" || v === null || v === undefined))
+    return { type, value: "" };
+  let value = Math.max(0, toNumber(v, 0));
+  if (type === "pct") value = Math.min(100, value);
+  return { type, value };
+}
+
+function cleanRates(rates, allowEmpty) {
+  const out = {};
+  for (const k of PURITY_KEYS) {
+    const v = rates?.[k];
+    out[k] =
+      allowEmpty && (v === "" || v === null || v === undefined)
+        ? ""
+        : Math.max(0, toNumber(v, 0));
+  }
+  return out;
+}
+
+/**
+ * makingDefault, makingGroups and ungrouped from saved settings.
+ * Settings saved before groups existed have only `making` (Local / Imported per
+ * purity) and `unknownOrigin`. They are turned into a "Local" and an "Imported" group
+ * with the same numbers, which also keep matching products by the old origin
+ * detection, so every product keeps its group and its price without new tags.
+ * legacyMaking: the normalized old `making`.
+ */
+export function normalizeMaking(input, legacyMaking) {
+  if (!Array.isArray(input.makingGroups)) {
+    if (!input.making) {
+      // A store that never saved settings: no groups yet.
+      return {
+        makingDefault: {
+          rates: cleanRates(input.makingDefault?.rates, false),
+          discount: cleanDiscount(input.makingDefault?.discount, false),
+        },
+        makingGroups: [],
+        ungrouped: input.ungrouped === "skip" ? "skip" : "default",
+      };
+    }
+    const pick = (origin) =>
+      Object.fromEntries(PURITY_KEYS.map((k) => [k, legacyMaking[k][origin]]));
+    const unknown = ["local", "imported"].includes(input.unknownOrigin)
+      ? input.unknownOrigin
+      : "skip";
+    return {
+      makingDefault: {
+        rates: pick(unknown === "imported" ? "imported" : "local"),
+        discount: { type: "pct", value: 0 },
+      },
+      makingGroups: ["local", "imported"].map((origin) => ({
+        id: origin,
+        name: ORIGIN_LABELS[origin],
+        tag: `${MAKING_TAG_PREFIX}${origin}`,
+        rates: pick(origin),
+        discount: { type: "pct", value: "" },
+        legacyOrigin: origin,
+      })),
+      ungrouped: unknown === "skip" ? "skip" : "default",
+    };
+  }
+
+  const seenIds = new Set();
+  const seenTags = new Set([DEFAULT_MAKING_TAG]);
+  const makingGroups = [];
+  for (const g of input.makingGroups) {
+    if (!g || typeof g !== "object") continue;
+    if (makingGroups.length >= MAX_MAKING_GROUPS) break;
+    const name = String(g.name ?? "")
+      .trim()
+      .slice(0, 60);
+    const tag = makingTag(g.tag || name);
+    if (!name || !tag || seenTags.has(tag)) continue;
+    let id =
+      String(g.id ?? "").slice(0, 40) || tag.slice(MAKING_TAG_PREFIX.length);
+    while (seenIds.has(id)) id = `${id}-2`;
+    seenIds.add(id);
+    seenTags.add(tag);
+    const group = {
+      id,
+      name,
+      tag,
+      rates: cleanRates(g.rates, true),
+      discount: cleanDiscount(g.discount, true),
+    };
+    if (ORIGINS.includes(g.legacyOrigin)) group.legacyOrigin = g.legacyOrigin;
+    makingGroups.push(group);
+  }
+  return {
+    makingDefault: {
+      rates: cleanRates(input.makingDefault?.rates, false),
+      discount: cleanDiscount(input.makingDefault?.discount, false),
+    },
+    makingGroups,
+    ungrouped: input.ungrouped === "skip" ? "skip" : "default",
+  };
+}
+
+/**
+ * Which making-charge group a product is in. Returns { group, matchedBy } where group
+ * is null for Default and matchedBy is "tag", "origin" (old detection, migrated
+ * groups only) or null (no group found).
+ * 1. A tag making:<x> of one of the groups (first group in the list wins).
+ * 2. The tag making:default -> Default.
+ * 3. Old origin detection, for groups made from Local / Imported.
+ */
+export function makingGroupFor(product, origin, settings) {
+  const tags = (product.tags || []).map((t) => String(t).trim().toLowerCase());
+  const groups = settings.makingGroups || [];
+  const byTag = groups.find((g) => tags.includes(g.tag));
+  if (byTag) return { group: byTag, matchedBy: "tag" };
+  if (tags.includes(DEFAULT_MAKING_TAG))
+    return { group: null, matchedBy: "tag" };
+  if (origin) {
+    const byOrigin = groups.find((g) => g.legacyOrigin === origin);
+    if (byOrigin) return { group: byOrigin, matchedBy: "origin" };
+  }
+  return { group: null, matchedBy: null };
+}
+
+/**
+ * The making charge per gram for one piece, after the making discount.
+ * Priority: the product's own making_charge metafield (final: no group rate, no
+ * discount) > the group's rate > Default's rate. Discount: the group's own, else
+ * Default's (never both). It never takes the making charge below 0.
+ * Returns { rate, discount: {type, value}, discountPerGram, perGram, fromProduct }.
+ */
+export function makingCharge(settings, karat, group, productOverride = null) {
+  if (productOverride !== null && productOverride !== undefined) {
+    return {
+      rate: productOverride,
+      discount: null,
+      discountPerGram: 0,
+      perGram: productOverride,
+      fromProduct: true,
+    };
+  }
+  const def = settings.makingDefault;
+  const groupRate = group?.rates?.[karat];
+  const rate =
+    groupRate !== "" && groupRate !== undefined && groupRate !== null
+      ? groupRate
+      : (def?.rates?.[karat] ?? 0);
+  const discount =
+    group && group.discount && group.discount.value !== ""
+      ? group.discount
+      : def?.discount || { type: "pct", value: 0 };
+  const value = toNumber(discount.value, 0);
+  const cut =
+    discount.type === "fixed"
+      ? Math.min(value, rate)
+      : (rate * Math.min(100, value)) / 100;
+  const perGram = Math.max(0, rate - cut);
+  return {
+    rate,
+    discount: value > 0 ? { type: discount.type, value } : null,
+    discountPerGram: cut,
+    perGram,
+    fromProduct: false,
   };
 }
 
@@ -727,18 +934,21 @@ export function buildPlan(products, settings, prices, options = {}) {
       }
       if (!settings.includeKarats.includes(d.karat)) continue;
 
-      let origin = d.origin;
-      let originGuessed = false;
-      if (!origin) {
-        if (settings.unknownOrigin === "skip") {
-          skipped.push({ ...base, reason: "Origin not found" });
-          continue;
-        }
-        origin = settings.unknownOrigin;
-        originGuessed = true;
+      const { group, matchedBy } = makingGroupFor(product, d.origin, settings);
+      base.groupId = group?.id || null;
+      base.groupName = group?.name || "Default";
+      base.groupMatchedBy = matchedBy;
+      if (!matchedBy && settings.ungrouped === "skip") {
+        skipped.push({
+          ...base,
+          groupName: null,
+          reason: "No making group found",
+        });
+        continue;
       }
+      const origin = d.origin;
       if (!d.weight) {
-        skipped.push({ ...base, origin, reason: "Weight not found" });
+        skipped.push({ ...base, reason: "Weight not found" });
         continue;
       }
 
@@ -746,14 +956,13 @@ export function buildPlan(products, settings, prices, options = {}) {
       if (!(gram > 0)) {
         skipped.push({
           ...base,
-          origin,
           reason: `No ${d.metal} price for ${purityLabel(d.karat)}`,
         });
         continue;
       }
 
-      const makingPerGram =
-        d.makingOverride ?? settings.making[d.karat]?.[origin] ?? 0;
+      const mc = makingCharge(settings, d.karat, group, d.makingOverride);
+      const makingPerGram = mc.perGram;
       const vars = {
         metal_price: gram,
         weight: d.weight,
@@ -771,7 +980,6 @@ export function buildPlan(products, settings, prices, options = {}) {
       } catch (error) {
         skipped.push({
           ...base,
-          origin,
           reason: `Formula error: ${error.message}`,
         });
         continue;
@@ -781,7 +989,6 @@ export function buildPlan(products, settings, prices, options = {}) {
       if (!(price > 0)) {
         skipped.push({
           ...base,
-          origin,
           reason: "Calculated price is zero or negative",
         });
         continue;
@@ -794,7 +1001,6 @@ export function buildPlan(products, settings, prices, options = {}) {
       if (settings.minPricePerPiece > 0 && price < settings.minPricePerPiece) {
         skipped.push({
           ...base,
-          origin,
           reason: `New price ${amount(price)} is below your minimum price of ${amount(settings.minPricePerPiece)}`,
           belowMinimum: true,
         });
@@ -804,7 +1010,6 @@ export function buildPlan(products, settings, prices, options = {}) {
       if (settings.minMetalValue && price < metalValue - 0.005) {
         skipped.push({
           ...base,
-          origin,
           reason: `New price ${amount(price)} is below the metal value of the piece (${amount(metalValue)})`,
           belowMinimum: true,
         });
@@ -819,10 +1024,17 @@ export function buildPlan(products, settings, prices, options = {}) {
       rows.push({
         ...base,
         origin,
-        originGuessed,
         gramPrice: gram,
+        // Price breakdown: making rate, its discount, the rate charged, and the old
+        // per-piece discount (only when the formula uses it).
+        makingRate: mc.rate,
+        makingDiscount: mc.discount,
+        makingDiscountPerGram: mc.discountPerGram,
         makingPerGram,
-        makingFromProduct: d.makingOverride !== null,
+        makingFromProduct: mc.fromProduct,
+        pieceDiscount: parsed.variables.includes("discount")
+          ? vars.discount
+          : 0,
         stoneCost: vars.stone_cost,
         preVat: Math.round(calc.preVat * 100) / 100,
         vat: Math.round(calc.vat * 100) / 100,
@@ -901,8 +1113,14 @@ export function productOverview(products, settings, prices, options = {}) {
       } else {
         // Not priced and not skipped: the purity is not included in updates.
         const d = detectVariant(product, variant);
+        const g = makingGroupFor(product, d.origin, settings);
         items.push({
           ...base,
+          groupId: g.group?.id || null,
+          groupName:
+            g.group?.name ||
+            (g.matchedBy || settings.ungrouped !== "skip" ? "Default" : null),
+          groupMatchedBy: g.matchedBy,
           metal: d.metal,
           karat: d.karat,
           karatSource: d.karatSource,

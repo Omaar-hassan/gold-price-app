@@ -29,7 +29,7 @@ import { authenticate } from "../shopify.server";
 import { getShopLivePrice } from "../lib/goldPrice.server";
 import { loadSettings, logActivity } from "../lib/store.server";
 import {
-  ORIGIN_LABELS,
+  DEFAULT_MAKING_TAG,
   PURITIES,
   PURITY_BY_KEY,
   karatPrices,
@@ -60,13 +60,18 @@ export const loader = async ({ request }) => {
   });
   return json({
     ...overview,
+    groups: settings.makingGroups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      tag: g.tag,
+    })),
     liveOk: live.ok,
     shop: { currency, timeZone: shopInfo.timeZone || "UTC" },
   });
 };
 
-// Save the Fix form: metal + purity + origin on the product, weight on the variant,
-// as gold_price metafields. Never writes prices.
+// Save the Fix form: metal + purity on the product and weight on the variant, as
+// gold_price metafields, and the making group as a product tag. Never writes prices.
 export const action = async ({ request }) => {
   const { admin, session, sessionToken } = await authenticate.admin(request);
   let body;
@@ -88,10 +93,20 @@ export const action = async ({ request }) => {
     fix.metal = purity.metal;
     fix.karat = purity.metal === "gold" ? `${purity.key}K` : purity.key;
   }
-  if (body.origin) {
-    if (!ORIGIN_LABELS[body.origin])
-      return json({ error: "Pick Local or Imported." }, { status: 400 });
-    fix.origin = body.origin;
+  if (body.group) {
+    // "default" or one of the store's groups. The other making tags are removed so
+    // the product is in one group only.
+    const settings = await loadSettings(admin, session.shop);
+    const allTags = [
+      DEFAULT_MAKING_TAG,
+      ...settings.makingGroups.map((g) => g.tag),
+    ];
+    const group = settings.makingGroups.find((g) => g.id === body.group);
+    if (body.group !== "default" && !group)
+      return json({ error: "Pick a making group." }, { status: 400 });
+    fix.makingTag = group ? group.tag : DEFAULT_MAKING_TAG;
+    fix.removeTags = allTags.filter((t) => t !== fix.makingTag);
+    fix.group = group ? group.name : "Default";
   }
   if (body.weight !== undefined && body.weight !== "") {
     const w = Number(String(body.weight).replace(",", "."));
@@ -118,6 +133,7 @@ export const action = async ({ request }) => {
       `Fixed ${String(body.productTitle || "a product").slice(0, 200)}: ${Object.entries(
         fix,
       )
+        .filter(([k]) => !["makingTag", "removeTags"].includes(k))
         .map(([k, v]) => `${k} ${v}${k === "weight" ? " g" : ""}`)
         .join(", ")}.`,
     );
@@ -177,15 +193,16 @@ const PURITY_OPTIONS = [
     value: p.key,
   })),
 ];
-const ORIGIN_OPTIONS = [
-  { label: "Choose…", value: "" },
-  ...Object.entries(ORIGIN_LABELS).map(([value, label]) => ({ label, value })),
-];
-
 // Small form to set what the app couldn't detect. Pre-filled with what it found.
-function FixModal({ item, onClose, onSaved }) {
+function FixModal({ item, groups, onClose, onSaved }) {
   const [karat, setKarat] = useState(item.karat || "");
-  const [origin, setOrigin] = useState(item.origin || "");
+  const startGroup = item.groupMatchedBy ? item.groupId || "default" : "";
+  const [group, setGroup] = useState(startGroup);
+  const groupOptions = [
+    { label: "Choose…", value: "" },
+    { label: "Default (no group)", value: "default" },
+    ...groups.map((g) => ({ label: `${g.name} (${g.tag})`, value: g.id })),
+  ];
   const [weight, setWeight] = useState(item.weight ? String(item.weight) : "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -203,8 +220,7 @@ function FixModal({ item, onClose, onSaved }) {
     };
     // Only send what changed, so values found elsewhere are not copied needlessly.
     if (karat && karat !== item.karat) payload.karat = karat;
-    if (origin && (origin !== item.origin || item.originGuessed))
-      payload.origin = origin;
+    if (group && group !== startGroup) payload.group = group;
     if (weight && Number(weight) !== item.weight) payload.weight = weight;
     if (Object.keys(payload).length === 2) {
       onClose();
@@ -254,11 +270,11 @@ function FixModal({ item, onClose, onSaved }) {
             helpText="Applies to every variant of this product."
           />
           <Select
-            label="Origin"
-            options={ORIGIN_OPTIONS}
-            value={origin}
-            onChange={setOrigin}
-            helpText="Picks the local or imported making charge. Applies to every variant."
+            label="Making group"
+            options={groupOptions}
+            value={group}
+            onChange={setGroup}
+            helpText="Adds the group's tag to the product in Shopify. Applies to every variant."
           />
           <TextField
             label="Metal weight"
@@ -271,9 +287,9 @@ function FixModal({ item, onClose, onSaved }) {
           />
           <Text as="p" variant="bodySm" tone="subdued">
             Saved on the product in Shopify (metafields{" "}
-            <code>gold_price.*</code>
-            ), so it stays if you reinstall. This does not change the price:
-            prices only change with Preview and Apply on the dashboard.
+            <code>gold_price.*</code> and the <code>making:</code> tag), so it
+            stays if you reinstall. This does not change the price: prices only
+            change with Preview and Apply on the dashboard.
           </Text>
         </BlockStack>
       </Modal.Section>
@@ -399,7 +415,7 @@ export default function Products() {
                 { title: "Product" },
                 { title: "Status" },
                 { title: "Metal / purity" },
-                { title: "Origin" },
+                { title: "Making group" },
                 { title: "Weight" },
                 { title: "Current", alignment: "end" },
                 { title: "New", alignment: "end" },
@@ -464,9 +480,17 @@ export default function Products() {
                   </IndexTable.Cell>
                   <IndexTable.Cell>
                     <Detected
-                      value={ORIGIN_LABELS[i.origin]}
-                      source={i.originGuessed ? "your default" : i.originSource}
-                      missing="Not found"
+                      value={i.groupName}
+                      source={
+                        i.groupMatchedBy === "tag"
+                          ? "tag"
+                          : i.groupMatchedBy === "origin"
+                            ? `origin (${i.originSource})`
+                            : i.groupName
+                              ? "no tag"
+                              : null
+                      }
+                      missing="No group"
                     />
                   </IndexTable.Cell>
                   <IndexTable.Cell>
@@ -527,13 +551,13 @@ export default function Products() {
               How products are recognised
             </Text>
             <Text as="p" variant="bodySm" tone="subdued">
-              Karat or purity, origin and weight are read from the product
-              metafields first (keys like <code>karat</code>,{" "}
-              <code>origin</code>, <code>metal_weight</code>), then the title,
-              tags, product type, variant title or SKU (for example
-              &quot;21K&quot;, &quot;Local&quot;, &quot;5.5g&quot;), and finally
-              the shipping weight. Use Fix to set what is missing, or click a
-              product name to edit it in Shopify. New prices here are an
+              Karat or purity and weight are read from the product metafields
+              first (keys like <code>karat</code>, <code>metal_weight</code>),
+              then the title, tags, product type, variant title or SKU (for
+              example &quot;21K&quot;, &quot;5.5g&quot;), and finally the
+              shipping weight. The making group comes from a tag such as{" "}
+              <code>making:imported</code>. Use Fix to set what is missing, or
+              click a product name to edit it in Shopify. New prices here are an
               estimate; prices only change when you press Preview and Apply on
               the dashboard.
             </Text>
@@ -544,6 +568,7 @@ export default function Products() {
       {fixing && (
         <FixModal
           item={fixing}
+          groups={data.groups || []}
           onClose={() => setFixing(null)}
           onSaved={onSaved}
         />

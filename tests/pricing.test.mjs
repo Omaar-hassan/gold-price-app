@@ -179,16 +179,21 @@ test("buildPlan prices, skips and flags", () => {
   assert.equal(rows[1].flagged, false);
   assert.deepEqual(
     skipped.map((s) => s.reason),
-    ["Origin not found", "Silver purity not found"],
+    ["No making group found", "Silver purity not found"],
   );
 
   const assumeLocal = buildPlan(
     products,
-    normalizeSettings({ ...settings, unknownOrigin: "local" }),
+    normalizeSettings({
+      making: { 21: { local: 100, imported: 300 } },
+      unknownOrigin: "local",
+    }),
     prices,
   );
   assert.equal(assumeLocal.rows.length, 3);
-  assert.equal(assumeLocal.rows[2].originGuessed, true);
+  // No origin: priced with Default (which holds the Local rates after migration).
+  assert.equal(assumeLocal.rows[2].groupName, "Default");
+  assert.equal(assumeLocal.rows[2].groupMatchedBy, null);
   assert.equal(assumeLocal.rows[2].flagged, true);
 });
 

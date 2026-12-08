@@ -24,7 +24,7 @@ import {
 } from "@shopify/polaris";
 import { TitleBar } from "@shopify/app-bridge-react";
 import { shopFormat } from "../lib/format";
-import { ORIGIN_LABELS, PURITIES, purityLabel } from "../lib/pricing";
+import { PURITIES, purityLabel } from "../lib/pricing";
 
 // ---------------------------------------------------------------------------
 // Formatting
@@ -621,6 +621,49 @@ function ChangeBadge({ row }) {
   return <Badge tone={row.changePct > 0 ? "success" : "warning"}>{pct}</Badge>;
 }
 
+/**
+ * Making charge of one preview row, shown in parts: group, rate, making discount,
+ * the rate charged, and the per-piece discount (each only when it applies).
+ */
+export function MakingBreakdown({ row: r }) {
+  const { money } = useShop();
+  const lines = [];
+  if (r.makingFromProduct) {
+    lines.push(`${money.format(r.makingPerGram)}/g from the product`);
+  } else if (r.makingDiscountPerGram > 0) {
+    const d = r.makingDiscount;
+    const off =
+      d?.type === "fixed"
+        ? `${money.format(d.value)}/g off`
+        : `${num.format(d?.value || 0)}% off`;
+    lines.push(
+      `${money.format(r.makingRate)}/g − ${off} = ${money.format(r.makingPerGram)}/g`,
+    );
+  } else if (r.makingPerGram !== undefined) {
+    lines.push(`${money.format(r.makingPerGram)}/g`);
+  }
+  if (r.pieceDiscount > 0)
+    lines.push(`Discount per piece −${money.format(r.pieceDiscount)}`);
+  return (
+    <BlockStack gap="050">
+      <Text as="span">
+        {r.groupName || "Default"}
+        {r.groupName && !r.groupMatchedBy && r.groupName === "Default" ? (
+          <Text as="span" variant="bodySm" tone="subdued">
+            {" "}
+            (no tag)
+          </Text>
+        ) : null}
+      </Text>
+      {lines.map((l) => (
+        <Text key={l} as="span" variant="bodySm" tone="subdued">
+          {l}
+        </Text>
+      ))}
+    </BlockStack>
+  );
+}
+
 export function PreviewTable({ rows, selected, onSelect }) {
   const { money } = useShop();
   const resourceName = { singular: "variant", plural: "variants" };
@@ -645,7 +688,7 @@ export function PreviewTable({ rows, selected, onSelect }) {
       headings={[
         { title: "Product" },
         { title: "Karat" },
-        { title: "Origin" },
+        { title: "Making charge" },
         { title: "Weight" },
         { title: "Current", alignment: "end" },
         { title: "New", alignment: "end" },
@@ -681,13 +724,7 @@ export function PreviewTable({ rows, selected, onSelect }) {
           </IndexTable.Cell>
           <IndexTable.Cell>{purityLabel(r.karat)}</IndexTable.Cell>
           <IndexTable.Cell>
-            {ORIGIN_LABELS[r.origin]}
-            {r.originGuessed && (
-              <Text as="span" variant="bodySm" tone="subdued">
-                {" "}
-                (assumed)
-              </Text>
-            )}
+            <MakingBreakdown row={r} />
           </IndexTable.Cell>
           <IndexTable.Cell>
             <BlockStack gap="050">
@@ -737,7 +774,7 @@ export function SkippedTable({ skipped }) {
         { title: "Product" },
         { title: "Reason" },
         { title: "Karat" },
-        { title: "Origin" },
+        { title: "Making group" },
         { title: "Weight" },
       ]}
     >
@@ -761,9 +798,7 @@ export function SkippedTable({ skipped }) {
           <IndexTable.Cell>
             {r.karat ? purityLabel(r.karat) : "—"}
           </IndexTable.Cell>
-          <IndexTable.Cell>
-            {r.origin ? ORIGIN_LABELS[r.origin] : "—"}
-          </IndexTable.Cell>
+          <IndexTable.Cell>{r.groupName || "—"}</IndexTable.Cell>
           <IndexTable.Cell>
             {r.weight ? `${num.format(r.weight)} g` : "—"}
           </IndexTable.Cell>

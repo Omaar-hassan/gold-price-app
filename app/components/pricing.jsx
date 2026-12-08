@@ -15,7 +15,17 @@ import {
   Text,
   TextField,
 } from "@shopify/polaris";
-import { PURITIES, priceWithFormula, purityLabel } from "../lib/pricing";
+import {
+  DEFAULT_MAKING_TAG,
+  MAKING_TAG_PREFIX,
+  MAX_MAKING_GROUPS,
+  PURITIES,
+  makingCharge,
+  makingTag,
+  normalizeMaking,
+  priceWithFormula,
+  purityLabel,
+} from "../lib/pricing";
 import {
   TEMPLATE_BY_ID,
   VARIABLES,
@@ -80,12 +90,17 @@ export function FormulaCard({
       activeFormulaId: "classic",
     });
 
-  // Live example: 21k (or 24k), 5 g, local workmanship.
+  // Live example: 21k (or 24k), 5 g, Default making charge after its discount.
   const exampleKey = prices.byKarat["21"]?.price > 0 ? "21" : "24";
+  const exampleMaking = makingCharge(
+    normalizeMaking(settings, settings.making),
+    exampleKey,
+    null,
+  );
   const exampleVars = {
     metal_price: prices.byKarat[exampleKey]?.price || 0,
     weight: 5,
-    making: settings.making[exampleKey]?.local || 0,
+    making: exampleMaking.perGram,
     making_pct: settings.makingPct,
     wastage_pct: settings.wastagePct,
     stone_cost: 0,
@@ -237,8 +252,9 @@ export function FormulaCard({
             </Text>
           ) : example ? (
             <Text as="p" variant="bodySm">
-              Example: {purityLabel(exampleKey)}, 5 g, local making charge →
-              before VAT {money.format(example.preVat)}
+              Example: {purityLabel(exampleKey)}, 5 g, Default making charge{" "}
+              {money.format(exampleMaking.perGram)}/g → before VAT{" "}
+              {money.format(example.preVat)}
               {example.vat > 0
                 ? ` + VAT ${money.format(example.vat)}`
                 : ""} = <strong>{money.format(example.price)}</strong>
@@ -255,14 +271,96 @@ export function FormulaCard({
   );
 }
 
+const DISCOUNT_TYPES = (currency) => [
+  { label: "% off", value: "pct" },
+  { label: `${currency}/g off`, value: "fixed" },
+];
+
 export function MakingChargesCard({ settings, setSettings }) {
   const { currency } = useShop();
-  const setMaking = (k, origin, value) =>
+  const [newName, setNewName] = useState("");
+  const groups = settings.makingGroups || [];
+  const list = PURITIES.filter((p) => settings.includeKarats.includes(p.key));
+
+  const setDefault = (patch) =>
     setSettings((s) => ({
       ...s,
-      making: { ...s.making, [k]: { ...s.making[k], [origin]: value } },
+      makingDefault: { ...s.makingDefault, ...patch },
     }));
-  const list = PURITIES.filter((p) => settings.includeKarats.includes(p.key));
+  const setGroup = (id, patch) =>
+    setSettings((s) => ({
+      ...s,
+      makingGroups: s.makingGroups.map((g) =>
+        g.id === id ? { ...g, ...patch } : g,
+      ),
+    }));
+  const removeGroup = (id) =>
+    setSettings((s) => ({
+      ...s,
+      makingGroups: s.makingGroups.filter((g) => g.id !== id),
+    }));
+
+  const usedTags = new Set([DEFAULT_MAKING_TAG, ...groups.map((g) => g.tag)]);
+  let newTag = makingTag(newName);
+  for (let i = 2; newTag && usedTags.has(newTag); i++)
+    newTag = `${makingTag(newName)}-${i}`;
+  const addGroup = () => {
+    if (!newName.trim() || !newTag) return;
+    const id = `${newTag.slice(MAKING_TAG_PREFIX.length)}-${Date.now().toString(36)}`;
+    setSettings((s) => ({
+      ...s,
+      makingGroups: [
+        ...s.makingGroups,
+        {
+          id,
+          name: newName.trim(),
+          tag: newTag,
+          rates: {},
+          discount: { type: "pct", value: "" },
+        },
+      ],
+    }));
+    setNewName("");
+  };
+
+  const rateField = (label, value, onChange, placeholder) => (
+    <TextField
+      label={label}
+      labelHidden
+      type="number"
+      value={value === "" || value === undefined ? "" : String(value)}
+      placeholder={placeholder}
+      onChange={onChange}
+      autoComplete="off"
+    />
+  );
+  const discountField = (label, discount, onChange, placeholder) => (
+    <InlineStack gap="100" wrap={false}>
+      <div style={{ minWidth: 110 }}>
+        <Select
+          label={`${label} discount type`}
+          labelHidden
+          options={DISCOUNT_TYPES(currency)}
+          value={discount?.type || "pct"}
+          onChange={(type) => onChange({ ...discount, type })}
+        />
+      </div>
+      <TextField
+        label={`${label} discount`}
+        labelHidden
+        type="number"
+        value={
+          discount?.value === "" || discount?.value === undefined
+            ? ""
+            : String(discount.value)
+        }
+        placeholder={placeholder}
+        onChange={(value) => onChange({ ...discount, value })}
+        autoComplete="off"
+      />
+    </InlineStack>
+  );
+
   return (
     <Card>
       <BlockStack gap="300">
@@ -271,9 +369,16 @@ export function MakingChargesCard({ settings, setSettings }) {
             Making charges
           </Text>
           <Text as="p" tone="subdued">
-            Workmanship in {currency} per gram, for local and imported pieces. A
-            product metafield named <code>making_charge</code> overrides it for
-            that product.
+            Workmanship in {currency} per gram. Products use Default unless they
+            have a group&apos;s tag in Shopify (for example{" "}
+            <code>making:imported</code>), which you can add in Shopify or with
+            Fix on the Products page. A product metafield named{" "}
+            <code>making_charge</code> overrides everything for that product.
+          </Text>
+          <Text as="p" variant="bodySm" tone="subdued">
+            The discount only lowers the making charge, never the metal value. A
+            group&apos;s own discount replaces Default&apos;s. An empty box in a
+            group uses Default&apos;s value.
           </Text>
         </BlockStack>
         {list.length ? (
@@ -282,8 +387,45 @@ export function MakingChargesCard({ settings, setSettings }) {
               <thead>
                 <tr>
                   <th>Purity</th>
-                  <th>Local ({currency}/g)</th>
-                  <th>Imported ({currency}/g)</th>
+                  <th>
+                    <BlockStack gap="050">
+                      <span>Default ({currency}/g)</span>
+                      <Text as="span" variant="bodySm" tone="subdued">
+                        No tag
+                      </Text>
+                    </BlockStack>
+                  </th>
+                  {groups.map((g) => (
+                    <th key={g.id}>
+                      <BlockStack gap="100">
+                        <TextField
+                          label="Group name"
+                          labelHidden
+                          value={g.name}
+                          onChange={(name) => setGroup(g.id, { name })}
+                          autoComplete="off"
+                        />
+                        <InlineStack
+                          gap="100"
+                          align="space-between"
+                          blockAlign="center"
+                          wrap={false}
+                        >
+                          <Text as="span" variant="bodySm" tone="subdued">
+                            <code>{g.tag}</code>
+                          </Text>
+                          <Button
+                            variant="plain"
+                            tone="critical"
+                            onClick={() => removeGroup(g.id)}
+                            accessibilityLabel={`Remove ${g.name}`}
+                          >
+                            Remove
+                          </Button>
+                        </InlineStack>
+                      </BlockStack>
+                    </th>
+                  ))}
                 </tr>
               </thead>
               <tbody>
@@ -295,27 +437,52 @@ export function MakingChargesCard({ settings, setSettings }) {
                       </Text>
                     </td>
                     <td>
-                      <TextField
-                        label={`${label} local workmanship`}
-                        labelHidden
-                        type="number"
-                        value={String(settings.making[k].local)}
-                        onChange={(v) => setMaking(k, "local", v)}
-                        autoComplete="off"
-                      />
+                      {rateField(
+                        `${label} default making charge`,
+                        settings.makingDefault.rates[k],
+                        (v) =>
+                          setDefault({
+                            rates: { ...settings.makingDefault.rates, [k]: v },
+                          }),
+                      )}
                     </td>
-                    <td>
-                      <TextField
-                        label={`${label} imported workmanship`}
-                        labelHidden
-                        type="number"
-                        value={String(settings.making[k].imported)}
-                        onChange={(v) => setMaking(k, "imported", v)}
-                        autoComplete="off"
-                      />
-                    </td>
+                    {groups.map((g) => (
+                      <td key={g.id}>
+                        {rateField(
+                          `${label} ${g.name} making charge`,
+                          g.rates?.[k],
+                          (v) =>
+                            setGroup(g.id, { rates: { ...g.rates, [k]: v } }),
+                          String(settings.makingDefault.rates[k] ?? 0),
+                        )}
+                      </td>
+                    ))}
                   </tr>
                 ))}
+                <tr>
+                  <td>
+                    <Text as="span" fontWeight="semibold">
+                      Discount on making
+                    </Text>
+                  </td>
+                  <td>
+                    {discountField(
+                      "Default",
+                      settings.makingDefault.discount,
+                      (discount) => setDefault({ discount }),
+                    )}
+                  </td>
+                  {groups.map((g) => (
+                    <td key={g.id}>
+                      {discountField(
+                        g.name,
+                        g.discount,
+                        (discount) => setGroup(g.id, { discount }),
+                        "Default's",
+                      )}
+                    </td>
+                  ))}
+                </tr>
               </tbody>
             </table>
           </div>
@@ -324,6 +491,38 @@ export function MakingChargesCard({ settings, setSettings }) {
             No karats are switched on. Choose them in Settings.
           </Text>
         )}
+        {groups.length < MAX_MAKING_GROUPS && (
+          <InlineStack gap="200" blockAlign="end">
+            <div style={{ flex: 1, maxWidth: 320 }}>
+              <TextField
+                label="New group"
+                placeholder="Imported, Italian, Handmade…"
+                value={newName}
+                onChange={setNewName}
+                helpText={
+                  newTag ? (
+                    <>
+                      Products join it with the tag <code>{newTag}</code>
+                    </>
+                  ) : undefined
+                }
+                autoComplete="off"
+              />
+            </div>
+            <Button onClick={addGroup} disabled={!newTag}>
+              Add group
+            </Button>
+          </InlineStack>
+        )}
+        <Select
+          label="Products with no making group"
+          options={[
+            { label: "Use the Default making charge", value: "default" },
+            { label: "Skip them", value: "skip" },
+          ]}
+          value={settings.ungrouped}
+          onChange={(ungrouped) => setSettings((s) => ({ ...s, ungrouped }))}
+        />
         <Text as="p" variant="bodySm" tone="subdued">
           Only the karats you update are listed. Switch karats on or off in
           Settings.
@@ -467,7 +666,7 @@ export function RulesCard({ settings, set }) {
             prefix={currency}
             value={String(settings.discountPerPiece)}
             onChange={(v) => set("discountPerPiece", v)}
-            helpText="Used by formulas that include discount."
+            helpText="Taken off each piece once, in formulas that include discount. Separate from the making charge discounts."
             autoComplete="off"
           />
           <Select
