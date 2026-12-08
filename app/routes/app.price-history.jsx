@@ -23,6 +23,7 @@ import { FriendlyError } from "../components/FriendlyError";
 import {
   AppPage,
   NoticeBanner,
+  UpgradeNotice,
   runLabel,
   usePageAction,
   useShop,
@@ -31,6 +32,8 @@ import { actorOf, loadContext } from "../lib/pages.server";
 import { authenticate } from "../shopify.server";
 import { shopifyConnector } from "../lib/connectors/shopify.server";
 import { queueSync } from "../lib/stores.server";
+import { getShopPlan } from "../lib/billing.server";
+import { UPGRADE } from "../lib/plans";
 import {
   getPriceChange,
   logActivity,
@@ -45,6 +48,13 @@ const VARIANT_GID = /^gid:\/\/shopify\/ProductVariant\/\d+$/;
 export const loader = async ({ request }) => {
   const ctx = await loadContext(request);
   const variantId = new URL(request.url).searchParams.get("variant") || "";
+  if (!ctx.plan.canPriceHistory)
+    return json({
+      shop: ctx.common.shop,
+      variantId: null,
+      history: [],
+      locked: UPGRADE.history,
+    });
   if (!VARIANT_GID.test(variantId))
     return json({ shop: ctx.common.shop, variantId: null, history: [] });
   const [history, current] = await Promise.all([
@@ -69,6 +79,9 @@ export const action = async ({ request }) => {
   } catch {
     return json({ error: "Invalid request." }, { status: 400 });
   }
+  const plan = await getShopPlan(admin, shop);
+  if (!plan.canPriceHistory)
+    return json({ error: UPGRADE.history }, { status: 402 });
   // The price comes from the saved history, never from the browser.
   const change = await getPriceChange(shop, Number(body.changeId));
   if (!change || !["old", "new"].includes(body.which))
@@ -105,7 +118,7 @@ export const action = async ({ request }) => {
         { status: 502 },
       );
     await recordRun(shop, { kind: "restore", ...result });
-    queueSync(shop, store, actorOf(sessionToken));
+    if (plan.canConnect) queueSync(shop, store, actorOf(sessionToken));
     await logActivity(
       shop,
       actorOf(sessionToken),
@@ -256,7 +269,9 @@ export default function PriceHistory() {
     >
       <BlockStack gap="400">
         <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
-        {data.history.length ? (
+        {data.locked ? (
+          <UpgradeNotice message={data.locked} />
+        ) : data.history.length ? (
           <>
             <CurrentPrice price={data.currentPrice} />
             <HistoryTable

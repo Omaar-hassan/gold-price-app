@@ -10,6 +10,7 @@ import {
   Collapsible,
   InlineGrid,
   InlineStack,
+  Link,
   Select,
   Text,
   TextField,
@@ -21,13 +22,20 @@ import {
   parseFormula,
   validateFormula,
 } from "../lib/formula";
-import { useShop } from "./ui";
+import { UpgradeNotice, useShop } from "./ui";
+import { UPGRADE } from "../lib/plans";
 
 export const activeFormulaOf = (settings) =>
   settings.formulas.find((f) => f.id === settings.activeFormulaId) ||
   settings.formulas[0];
 
-export function FormulaCard({ settings, setSettings, prices, taxesIncluded }) {
+export function FormulaCard({
+  settings,
+  setSettings,
+  prices,
+  taxesIncluded,
+  canCustom = true,
+}) {
   const { money, currency } = useShop();
   const [newName, setNewName] = useState("");
   const [blocksOpen, setBlocksOpen] = useState(false);
@@ -127,6 +135,9 @@ export function FormulaCard({ settings, setSettings, prices, taxesIncluded }) {
             {template.description}
           </Text>
         )}
+        {!template && !canCustom && (
+          <UpgradeNotice message={UPGRADE.formula} tone="warning" />
+        )}
 
         <TextField
           label="Formula (before VAT, then rounded)"
@@ -195,21 +206,28 @@ export function FormulaCard({ settings, setSettings, prices, taxesIncluded }) {
               Delete this formula
             </Button>
           )}
-          <div style={{ minWidth: 200 }}>
-            <TextField
-              label="Save a copy as"
-              labelHidden
-              placeholder="Name for a new formula"
-              value={newName}
-              onChange={setNewName}
-              autoComplete="off"
-              connectedRight={
-                <Button onClick={saveAsNew} disabled={!check.ok}>
-                  Save as new
-                </Button>
-              }
-            />
-          </div>
+          {canCustom ? (
+            <div style={{ minWidth: 200 }}>
+              <TextField
+                label="Save a copy as"
+                labelHidden
+                placeholder="Name for a new formula"
+                value={newName}
+                onChange={setNewName}
+                autoComplete="off"
+                connectedRight={
+                  <Button onClick={saveAsNew} disabled={!check.ok}>
+                    Save as new
+                  </Button>
+                }
+              />
+            </div>
+          ) : (
+            <Text as="span" variant="bodySm" tone="subdued">
+              Saving your own formulas is part of Starter and Pro.{" "}
+              <Link url="/app/plan">See plans</Link>
+            </Text>
+          )}
         </InlineStack>
 
         <Box background="bg-surface-secondary" padding="300" borderRadius="200">

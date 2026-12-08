@@ -14,7 +14,8 @@ import {
   Text,
   TextField,
 } from "@shopify/polaris";
-import { NoticeBanner, usePageAction, useShop } from "./ui";
+import { NoticeBanner, UpgradeNotice, usePageAction, useShop } from "./ui";
+import { UPGRADE } from "../lib/plans";
 import {
   PRICE_SOURCES,
   REFRESH_OPTIONS,
@@ -125,6 +126,9 @@ export function PriceSourceCard({ initial, live, onChanged }) {
           </Badge>
         </InlineStack>
         <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
+        {initial.plan && !initial.plan.canChooseSource && (
+          <UpgradeNotice message={UPGRADE.source} />
+        )}
         <InlineGrid columns={{ xs: 1, sm: 2 }} gap="300">
           <Select
             label="Source"

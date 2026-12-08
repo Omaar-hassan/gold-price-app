@@ -6,6 +6,13 @@ import { authenticate } from "../shopify.server";
 import { getShopLivePrice, rateJumps } from "./goldPrice.server";
 import { shopifyConnector } from "./connectors/shopify.server";
 import { queueSync } from "./stores.server";
+import { getShopPlan } from "./billing.server";
+import {
+  isTemplateFormula,
+  planSettings,
+  UPGRADE,
+  variantLimitProblem,
+} from "./plans";
 import {
   claimPreview,
   getRun,
@@ -28,12 +35,18 @@ import { buildPlan, karatPrices, PURITY_BY_KEY, toNumber } from "./pricing";
 export async function loadContext(request) {
   const { admin, session } = await authenticate.admin(request);
   const store = shopifyConnector(admin, session.shop);
-  const [shopInfo, settings] = await Promise.all([
+  const [shopInfo, settings, plan] = await Promise.all([
     store.getStoreInfo(),
     loadSettings(admin, session.shop),
+    getShopPlan(admin, session.shop),
   ]);
   const currency = shopInfo.currency || settings.currency || "USD";
-  const live = await getShopLivePrice(session.shop, settings, currency);
+  // The plan may not allow every saved choice (after a downgrade).
+  const live = await getShopLivePrice(
+    session.shop,
+    planSettings(settings, plan),
+    currency,
+  );
   return {
     admin,
     store,
@@ -42,10 +55,12 @@ export async function loadContext(request) {
     settings,
     live,
     currency,
+    plan,
     // Sent to the browser.
     common: {
       live,
       settings,
+      plan,
       taxesIncluded: shopInfo.taxesIncluded,
       shop: {
         currency,
@@ -138,6 +153,26 @@ export async function pageAction({ request }) {
     return json({ error: "Invalid request." }, { status: 400 });
   }
 
+  const shopPlan = await getShopPlan(admin, shop);
+  // Choices the store's plan doesn't include can't be newly switched on. A choice
+  // saved before a downgrade may stay saved (the plan rules ignore it), so the
+  // rest of the page can still be saved.
+  const planBlocked = async () => {
+    const patch = body.settings;
+    if (!patch) return null;
+    const turnsOnAuto = !shopPlan.canAuto && patch.auto?.enabled === true;
+    const picksCustom =
+      !shopPlan.canCustomFormula &&
+      patch.activeFormulaId !== undefined &&
+      !isTemplateFormula(patch.activeFormulaId);
+    if (!turnsOnAuto && !picksCustom) return null;
+    const stored = await loadSettings(admin, shop);
+    if (turnsOnAuto && !stored.auto?.enabled) return UPGRADE.auto;
+    if (picksCustom && patch.activeFormulaId !== stored.activeFormulaId)
+      return UPGRADE.formula;
+    return null;
+  };
+
   const savePatch = async (shopInfo) => {
     const stored = await loadSettings(admin, shop);
     const saved = await saveSettings(
@@ -158,6 +193,13 @@ export async function pageAction({ request }) {
   };
 
   try {
+    const blockedByPlan = await planBlocked();
+    if (blockedByPlan)
+      return json(
+        { intent: body.intent, error: blockedByPlan },
+        { status: 402 },
+      );
+
     if (body.intent === "save") {
       const shopInfo = await store.getStoreInfo();
       const settings = await savePatch(shopInfo);
@@ -169,9 +211,12 @@ export async function pageAction({ request }) {
       const blocked = await currencyProblem(admin, shop, shopInfo);
       if (blocked)
         return json({ intent: "preview", error: blocked }, { status: 409 });
-      const settings = body.settings
-        ? await savePatch(shopInfo)
-        : await loadSettings(admin, shop);
+      const settings = planSettings(
+        body.settings
+          ? await savePatch(shopInfo)
+          : await loadSettings(admin, shop),
+        shopPlan,
+      );
       const live = await getShopLivePrice(shop, settings, shopInfo.currency);
       const rateBlocked = rateProblem(shopInfo.currency, settings, live);
       if (rateBlocked)
@@ -219,6 +264,8 @@ export async function pageAction({ request }) {
         skipped: plan.skipped,
         vatBlocked: plan.vatBlocked,
         warnChangePct: settings.warnChangePct,
+        // Free plan: shown as a warning, and Apply is refused.
+        planProblem: variantLimitProblem(shopPlan, plan.rows.length),
         // Shown as a warning: automatic updates would stop for this.
         rateJumps: await rateJumps(
           live,
@@ -252,6 +299,9 @@ export async function pageAction({ request }) {
       if (claim.error)
         return json({ intent: "apply", error: claim.error }, { status: 409 });
       const { preview } = claim;
+      const overLimit = variantLimitProblem(shopPlan, preview.rows.length);
+      if (overLimit)
+        return json({ intent: "apply", error: overLimit }, { status: 402 });
       const changes = preview.rows.filter(
         (r) => wanted.has(r.variantId) && toNumber(r.newPrice, 0) > 0,
       );
@@ -286,7 +336,8 @@ export async function pageAction({ request }) {
           ...result,
         });
       }
-      if (result.updated.length) queueSync(shop, store, actor);
+      if (result.updated.length && shopPlan.canConnect)
+        queueSync(shop, store, actor);
       return json({
         intent: "apply",
         ok: true,
@@ -334,7 +385,8 @@ export async function pageAction({ request }) {
         );
       }
       if (!result.errors.length) await markUndone(run.id);
-      if (result.updated.length) queueSync(shop, store, actor);
+      if (result.updated.length && shopPlan.canConnect)
+        queueSync(shop, store, actor);
       return json({
         intent: "undo",
         ok: true,

@@ -23,6 +23,7 @@ import {
   ShopAlerts,
   SkippedTable,
   Stat,
+  UpgradeNotice,
   usePageAction,
   useShop,
 } from "../components/ui";
@@ -107,6 +108,9 @@ function PreviewCard({ preview, busyIntent, busy, onDiscard, onApply }) {
                   , more than your {preview.maxRateJumpPct}% limit. Check the
                   live price is right before applying.
                 </Text>
+              )}
+              {preview.planProblem && (
+                <UpgradeNotice message={preview.planProblem} tone="warning" />
               )}
               {preview.vatBlocked && (
                 <Text as="p" variant="bodySm" tone="caution">

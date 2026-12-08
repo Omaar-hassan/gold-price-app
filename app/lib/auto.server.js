@@ -16,6 +16,8 @@ import { dueSlot, nextSlot } from "./schedule";
 import { shopifyConnector } from "./connectors/shopify.server";
 import { syncConnectedStores } from "./stores.server";
 import { loadSettings, logActivity, recordRun } from "./store.server";
+import { getShopPlan } from "./billing.server";
+import { planSettings } from "./plans";
 
 let running = false;
 
@@ -176,8 +178,12 @@ async function runOne(shop, now) {
   } catch {
     return; // App uninstalled or never finished installing.
   }
-  const settings = await loadSettings(admin, shop);
-  if (!settings.auto.enabled) return;
+  const saved = await loadSettings(admin, shop);
+  if (!saved.auto.enabled) return;
+  // Automatic updates are a Pro feature: after a downgrade they simply stop.
+  const plan = await getShopPlan(admin, shop);
+  if (!plan.canAuto) return;
+  const settings = planSettings(saved, plan);
   const store = shopifyConnector(admin, shop);
   const shopInfo = await store.getStoreInfo();
   const slot = dueSlot(settings.auto.times, shopInfo.timeZone || "UTC", now);
