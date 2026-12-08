@@ -19,9 +19,10 @@ export default function App() {
   return (
     <div className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>A short heading about [your app]</h1>
+        <h1 className={styles.heading}>KaratFlow</h1>
         <p className={styles.text}>
-          A tagline about [your app] that describes your value proposition.
+          Keep your gold and silver jewelry prices in step with the live metal
+          price.
         </p>
         {showForm && (
           <Form className={styles.form} method="post" action="/auth/login">
@@ -37,18 +38,21 @@ export default function App() {
         )}
         <ul className={styles.list}>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Live metal prices</strong>. Gold and silver prices per gram
+            in your store&apos;s currency, for every karat.
           </li>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Your pricing formula</strong>. Making charges, wastage,
+            stones, profit and VAT, with a preview before anything changes.
           </li>
           <li>
-            <strong>Product feature</strong>. Some detail about your feature and
-            its benefit to your customer.
+            <strong>Safe updates</strong>. Big changes are held for you, and
+            every update can be undone.
           </li>
         </ul>
+        <p className={styles.text}>
+          <a href="/privacy">Privacy policy</a>
+        </p>
       </div>
     </div>
   );
