@@ -851,7 +851,7 @@ export function MakingChargesCard({ settings, setSettings }) {
           </div>
         ) : (
           <Text as="p" tone="subdued">
-            No karats are switched on. Choose them in Settings.
+            No karats are switched on. Choose them on Metal Rates.
           </Text>
         )}
         {groups.map((g) => (
@@ -895,8 +895,8 @@ export function MakingChargesCard({ settings, setSettings }) {
           onChange={(ungrouped) => setSettings((s) => ({ ...s, ungrouped }))}
         />
         <Text as="p" variant="bodySm" tone="subdued">
-          Only the karats you update are listed. Switch karats on or off in
-          Settings.
+          Only the karats you update are listed. Switch karats on or off on
+          Metal Rates.
         </Text>
       </BlockStack>
     </Card>

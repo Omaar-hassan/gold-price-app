@@ -660,7 +660,7 @@ export default function Products() {
               shipping weight. The making group comes from a tag such as{" "}
               <code>making:imported</code>
               {data.formulas?.length
-                ? ", and the formula from a tag such as formula:coins or a collection set on the Pricing page"
+                ? ", and the formula from a tag such as formula:coins or a collection set on the Formula page"
                 : ""}
               . Use Fix to set what is missing, or click a product name to edit
               it in Shopify. New prices here are an estimate; prices only change

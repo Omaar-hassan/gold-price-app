@@ -10,18 +10,15 @@ import {
   useSettingsForm,
 } from "../components/ui";
 import {
-  DiamondsCard,
   FormulaAssignCard,
   FormulaCard,
-  MakingChargesCard,
-  OptionalCostsCard,
   RulesCard,
   VatCard,
 } from "../components/pricing";
 import { loadContext, pageAction } from "../lib/pages.server";
 import { karatPrices } from "../lib/pricing";
 
-export const meta = () => [{ title: "Pricing · KaratFlow" }];
+export const meta = () => [{ title: "Formula · KaratFlow" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
   formMethod ? false : defaultShouldRevalidate;
 
@@ -31,25 +28,18 @@ export const loader = async ({ request }) => {
 };
 export const action = pageAction;
 
-// The settings this page edits (and saves).
+// The settings this page edits (and saves). Making charges, diamonds and the
+// optional costs live on the Charges page.
 const KEYS = [
   "formulas",
   "activeFormulaId",
   "formulaAssignments",
-  "makingDefault",
-  "makingGroups",
-  "ungrouped",
-  "wastagePct",
-  "makingPct",
-  "fixedFee",
-  "profitPct",
   "vat",
-  "diamonds",
   "discountPerPiece",
   "rounding",
 ];
 
-export default function Pricing() {
+export default function FormulaPage() {
   const data = useLoaderData();
   const form = useSettingsForm(
     data.settings,
@@ -65,7 +55,7 @@ export default function Pricing() {
   return (
     <AppPage
       shop={data.shop}
-      title="Pricing"
+      title="Formula"
       subtitle="How each product's price is calculated"
       primaryAction={{
         content: "Save",
@@ -95,16 +85,6 @@ export default function Pricing() {
                 saved={form.saved}
                 canAssign={data.plan?.canAssignFormula !== false}
               />
-              <MakingChargesCard
-                settings={settings}
-                setSettings={setSettings}
-              />
-              <DiamondsCard
-                settings={settings}
-                setSettings={setSettings}
-                usdRate={prices.usdRate}
-              />
-              <OptionalCostsCard settings={settings} set={set} />
             </BlockStack>
           </Layout.Section>
           <Layout.Section variant="oneThird">

@@ -1,14 +1,24 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { json } from "@remix-run/node";
-import { Form, Link, useLoaderData, useRouteError } from "@remix-run/react";
-import { BlockStack } from "@shopify/polaris";
+import { Form, useLoaderData, useRouteError } from "@remix-run/react";
+import {
+  Badge,
+  BlockStack,
+  Box,
+  Button,
+  ButtonGroup,
+  Card,
+  InlineGrid,
+  InlineStack,
+  Text,
+  TextField,
+} from "@shopify/polaris";
 import { FriendlyError } from "../components/FriendlyError";
-import { KaratMark, KaratLogo } from "../components/brand";
+import { KaratLogo } from "../components/brand";
 import {
   AppPage,
   AutoRunBanner,
   ShopAlerts,
-  usd,
   useLivePrice,
   useShop,
 } from "../components/ui";
@@ -36,7 +46,7 @@ export const loader = async ({ request }) => {
       recentRuns(ctx.shopDomain, 12),
       recentRates(90, ctx.currency),
       autoSummary(ctx.shopDomain, ctx.settings, ctx.shopInfo.timeZone),
-      recentActivity(ctx.shopDomain, 4),
+      recentActivity(ctx.shopDomain, 5),
       connectionSummary(ctx.shopDomain),
       // Real product totals. If Shopify can't be read, the dashboard still loads.
       ctx.store
@@ -84,120 +94,27 @@ export const loader = async ({ request }) => {
 };
 
 // ---------------------------------------------------------------------------
-// Styles (KaratFlow palette). Raw HTML, like the shared styles in ui.jsx.
+// Styles. The page is built from native Polaris cards; these few rules only
+// cover the trend chart and the KaratFlow accent colours.
 // ---------------------------------------------------------------------------
 
 const DASH_STYLES = `
-  .kf { --mid: #171A20; --champ: #C5A46D; --champ-d: #7A5C2A; --ivory: #F5F2EB; --sage: #87938A; --sage-d: #5E6A61; --line: #E9E3D6; color: var(--mid); }
-  .kf a { color: inherit; }
-  .kf-top { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-  .kf-search { flex: 1 1 260px; max-width: 420px; display: flex; align-items: center; gap: 10px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; height: 42px; box-shadow: 0 1px 2px rgba(23,26,32,.04); }
-  .kf-search input { border: 0; outline: 0; background: transparent; flex: 1; font: inherit; font-size: 14px; color: var(--mid); min-width: 0; }
-  .kf-search:focus-within { border-color: var(--champ); box-shadow: 0 0 0 3px rgba(197,164,109,.2); }
-  .kf-spacer { flex: 1; }
-  .kf-pill { display: inline-flex; align-items: center; gap: 8px; background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 0 14px; height: 42px; font-weight: 600; font-size: 14px; white-space: nowrap; }
-  .kf-pill .kf-dot { width: 8px; height: 8px; border-radius: 50%; background: #3BA55C; }
-  .kf-pill .kf-dot.stale { background: #E0A100; }
-  .kf-pill .kf-dot.down { background: #D9534F; }
-  .kf-pill button { all: unset; cursor: pointer; color: var(--champ-d); font-weight: 600; }
-  .kf-pill button:focus-visible { outline: 2px solid var(--champ); border-radius: 4px; }
-
-  .kf-hero { position: relative; overflow: hidden; background: radial-gradient(90% 160% at 100% 0%, rgba(197,164,109,.32) 0%, rgba(197,164,109,0) 60%), var(--mid); color: #fff; border-radius: 20px; padding: 28px 32px; display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 200px; gap: 28px; align-items: center; }
-  .kf-hero h2 { font-size: 24px; line-height: 1.2; font-weight: 700; margin: 0 0 8px; letter-spacing: -0.01em; }
-  .kf-hero p { margin: 0; color: rgba(255,255,255,.78); font-size: 14px; line-height: 1.5; }
-  .kf-hero-actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
-  .kf-chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid rgba(197,164,109,.7); color: #F1E3C6; border-radius: 999px; padding: 7px 14px; font-size: 13px; font-weight: 600; }
-  .kf-btn { display: inline-flex; align-items: center; gap: 8px; border-radius: 999px; padding: 9px 18px; font-size: 14px; font-weight: 650; text-decoration: none; border: 0; cursor: pointer; font-family: inherit; }
-  .kf-btn.gold { background: var(--champ); color: var(--mid) !important; }
-  .kf-btn.gold:hover { background: #D3B57F; }
-  .kf-btn.ghost { background: rgba(255,255,255,.08); color: #fff !important; }
-  .kf-btn.ghost:hover { background: rgba(255,255,255,.14); }
-  .kf-btn:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
-  .kf-live { border-left: 1px solid rgba(255,255,255,.12); padding-left: 28px; }
-  .kf-live-label { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: rgba(255,255,255,.6); display: flex; align-items: center; gap: 8px; }
-  .kf-live-price { font-size: clamp(26px, 3vw, 34px); font-weight: 700; margin: 6px 0 4px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .kf-live-sub { font-size: 13px; line-height: 1.6; color: rgba(255,255,255,.65); font-variant-numeric: tabular-nums; }
-  .kf-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #6EE7A0; box-shadow: 0 0 0 0 rgba(110,231,160,.7); animation: kf-pulse 2s infinite; }
-  .kf-live-dot.stale { background: #F5C451; animation: none; }
-  .kf-live-dot.down { background: #F08A80; animation: none; }
-  @keyframes kf-pulse { 0% { box-shadow: 0 0 0 0 rgba(110,231,160,.7); } 70% { box-shadow: 0 0 0 8px rgba(110,231,160,0); } 100% { box-shadow: 0 0 0 0 rgba(110,231,160,0); } }
-  .kf-hero-art { display: flex; justify-content: center; align-items: center; filter: drop-shadow(0 10px 30px rgba(197,164,109,.35)); }
-  @media (max-width: 960px) { .kf-hero { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } .kf-hero-art { display: none; } }
-  @media (max-width: 620px) { .kf-hero { grid-template-columns: minmax(0, 1fr); padding: 22px; } .kf-live { border-left: 0; padding-left: 0; border-top: 1px solid rgba(255,255,255,.12); padding-top: 18px; } }
-
-  .kf-card { background: #fff; border: 1px solid var(--line); border-radius: 18px; padding: 20px; box-shadow: 0 1px 2px rgba(23,26,32,.04), 0 6px 18px -10px rgba(23,26,32,.10); min-width: 0; }
-  .kf-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-  @media (max-width: 1000px) { .kf-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-  @media (max-width: 480px) { .kf-stats { grid-template-columns: minmax(0, 1fr); } }
-  .kf-stat { display: flex; gap: 14px; align-items: flex-start; text-decoration: none; position: relative; overflow: hidden; transition: border-color .15s, transform .15s; }
-  .kf-stat:hover { border-color: var(--champ); transform: translateY(-1px); }
-  .kf-stat:focus-visible { outline: 2px solid var(--champ); outline-offset: 2px; }
-  .kf-icon { flex: none; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; background: radial-gradient(circle at 30% 25%, #F3E6C9 0%, #DCC394 55%, #C5A46D 100%); color: var(--mid); box-shadow: inset 0 -2px 4px rgba(122,92,42,.25); }
-  .kf-icon.small { width: 34px; height: 34px; }
-  .kf-stat-body { min-width: 0; flex: 1; position: relative; z-index: 1; }
-  .kf-stat-label { font-size: 13px; color: #5B5F68; }
-  .kf-stat-value { font-size: 20px; line-height: 1.25; font-weight: 700; margin: 4px 0 6px; letter-spacing: -0.01em; font-variant-numeric: tabular-nums; }
-  .kf-stat-help { font-size: 13px; display: flex; align-items: center; gap: 6px; color: #5B5F68; flex-wrap: wrap; }
-  .kf-good { color: #2E7D4F; font-weight: 600; }
-  .kf-warn { color: #9A6A00; font-weight: 600; }
-  .kf-bad { color: #B42318; font-weight: 600; }
-  .kf-stat-spark { display: block; width: 100%; height: 30px; margin-top: 8px; pointer-events: none; }
-
-  .kf-row { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; }
-  @media (max-width: 900px) { .kf-row { grid-template-columns: minmax(0, 1fr); } }
-  .kf-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
-  .kf-title { display: flex; align-items: center; gap: 10px; font-size: 16px; font-weight: 700; margin: 0; }
-  .kf-title svg { color: var(--champ-d); }
-  .kf-more { font-size: 13px; font-weight: 600; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; color: var(--mid) !important; }
-  .kf-more:hover { color: var(--champ-d) !important; }
-
-  .kf-tabs { display: inline-flex; gap: 4px; background: var(--ivory); padding: 3px; border-radius: 999px; }
-  .kf-tabs button { border: 0; background: transparent; padding: 5px 12px; border-radius: 999px; font: inherit; font-size: 12px; font-weight: 650; color: #5B5F68; cursor: pointer; }
-  .kf-tabs button[aria-pressed="true"] { background: var(--mid); color: #fff; }
-  .kf-tabs button:focus-visible { outline: 2px solid var(--champ); }
-  .kf-big { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
-  .kf-big strong { font-size: 30px; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
-  .kf-big small { font-size: 13px; color: #5B5F68; }
-  .kf-chart { position: relative; }
-  .kf-chart svg { width: 100%; height: 240px; display: block; overflow: visible; }
-  .kf-chart text { font-size: 11px; fill: #6B6F78; font-family: inherit; }
-  .kf-tip { position: absolute; transform: translate(-50%, -100%); background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; font-size: 12px; font-weight: 650; white-space: nowrap; box-shadow: 0 6px 16px -6px rgba(23,26,32,.25); pointer-events: none; font-variant-numeric: tabular-nums; }
-  .kf-tip span { display: block; font-weight: 450; color: #6B6F78; font-size: 11px; }
-  .kf-empty { padding: 40px 12px; text-align: center; color: #6B6F78; font-size: 14px; background: var(--ivory); border-radius: 12px; }
-  .kf-karats { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
-  .kf-karat { display: inline-flex; align-items: baseline; gap: 6px; background: var(--ivory); border-radius: 10px; padding: 6px 10px; font-size: 13px; font-variant-numeric: tabular-nums; }
-  .kf-karat b { color: var(--champ-d); font-weight: 700; }
-  .kf-karat.silver b { color: var(--sage-d); }
-
-  .kf-timeline { list-style: none; margin: 0; padding: 0; }
-  .kf-timeline li { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 12px; position: relative; padding-bottom: 18px; }
-  .kf-timeline li:last-child { padding-bottom: 0; }
-  .kf-timeline li:not(:last-child)::before { content: ""; position: absolute; left: 13px; top: 30px; bottom: 2px; border-left: 2px dotted #D9CFBC; }
-  .kf-tl-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: #EEF0EE; color: var(--sage-d); }
-  .kf-tl-dot.gold { background: radial-gradient(circle at 30% 25%, #F3E6C9 0%, #C5A46D 100%); color: var(--mid); }
-  .kf-tl-dot.bad { background: #FDECEA; color: #B42318; }
-  .kf-tl-title { font-size: 14px; font-weight: 600; line-height: 1.35; }
-  .kf-tl-sub { font-size: 12px; color: #6B6F78; margin-top: 2px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
-  .kf-tag { align-self: start; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 8px; white-space: nowrap; background: #FBF4E6; color: var(--champ-d); }
-  .kf-tag.green { background: #E8F5EC; color: #2E7D4F; }
-  .kf-tag.sage { background: #EEF0EE; color: var(--sage-d); }
-  .kf-tag.red { background: #FDECEA; color: #B42318; }
-
-  .kf-formulas { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
-  @media (max-width: 620px) { .kf-formulas { grid-template-columns: minmax(0, 1fr); } }
-  .kf-formula { border: 1px solid var(--line); background: #FAF8F3; border-radius: 14px; padding: 14px; text-decoration: none; display: block; min-width: 0; transition: border-color .15s; }
-  .kf-formula:hover { border-color: var(--champ); }
-  .kf-formula.active { background: #FBF4E6; border-color: #E2C990; }
-  .kf-formula-head { display: flex; align-items: center; gap: 8px; justify-content: space-between; margin-bottom: 6px; }
-  .kf-formula-name { font-weight: 700; font-size: 14px; display: flex; align-items: center; gap: 8px; min-width: 0; }
-  .kf-formula-name span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 1.3; }
-  .kf-formula-expr { font-size: 13px; color: #4A4E57; line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-  .kf-check { flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--champ); color: var(--mid); display: grid; place-items: center; }
-
-  .kf-promo { position: relative; overflow: hidden; background: radial-gradient(80% 140% at 100% 100%, rgba(197,164,109,.35) 0%, rgba(197,164,109,0) 60%), var(--mid); color: #fff; border-radius: 18px; padding: 22px 24px; display: flex; gap: 18px; align-items: flex-start; }
-  .kf-promo h3 { margin: 0 0 6px; font-size: 17px; font-weight: 700; }
-  .kf-promo p { margin: 0 0 16px; color: rgba(255,255,255,.75); font-size: 13px; line-height: 1.5; }
-  .kf-promo-art { position: absolute; right: -40px; bottom: -48px; opacity: .10; pointer-events: none; }
+  .kf-dash { --champ: #C5A46D; --champ-d: #7A5C2A; --silver: #8A8F98; }
+  .kf-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #29845A; flex: none; }
+  .kf-dot.stale { background: #E0A100; }
+  .kf-dot.down { background: #C70A24; }
+  .kf-num { font-variant-numeric: tabular-nums; }
+  .kf-icon { flex: none; width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: #F7F1E4; color: var(--champ-d); }
+  .kf-chart { position: relative; width: 100%; }
+  .kf-chart svg { display: block; width: 100%; height: 220px; overflow: visible; cursor: crosshair; }
+  .kf-chart text { font-size: 11px; fill: #616161; font-variant-numeric: tabular-nums; }
+  .kf-tip { position: absolute; pointer-events: none; background: #303030; color: #fff; border-radius: 8px; padding: 6px 10px; font-size: 12px; font-weight: 600; white-space: nowrap; margin-top: -8px; font-variant-numeric: tabular-nums; }
+  .kf-tip span { display: block; font-weight: 400; opacity: .75; }
+  .kf-rate { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px solid #F1F1F1; }
+  .kf-rate:last-child { border-bottom: 0; }
+  .kf-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+  .kf-formula { background: #F7F7F7; border-radius: 8px; padding: 10px 12px; font-size: 13px; line-height: 1.5; }
+  .kf-search { flex: 1 1 260px; max-width: 460px; }
 `;
 
 // ---------------------------------------------------------------------------
@@ -255,7 +172,7 @@ const ICONS = {
   calendar: ["M3 5h18v16H3z", "M16 3v4", "M8 3v4", "M3 10h18"],
   check: ["M5 12l5 5L20 7"],
   info: ["M12 8h.01", "M12 12v4"],
-  alert: ["M12 8v4", "M12 16h.01"],
+  alert: ["M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z", "M12 8v4", "M12 16h.01"],
   arrow: ["M5 12h14", "M13 6l6 6-6 6"],
   up: ["M12 19V5", "M5 12l7-7 7 7"],
   down: ["M12 5v14", "M19 12l-7 7-7-7"],
@@ -305,267 +222,425 @@ function liveStatus(live) {
     : "live";
 }
 
-/** Small area sparkline in the corner of a stat card. */
-function MiniSpark({ values }) {
-  const pts = values.filter((v) => Number.isFinite(v));
-  if (pts.length < 2) return null;
-  const w = 120;
-  const h = 44;
-  const min = Math.min(...pts);
-  const span = Math.max(...pts) - min || 1;
-  const xy = pts.map((v, i) => [
-    (i / (pts.length - 1)) * w,
-    h - 6 - ((v - min) / span) * (h - 14),
-  ]);
-  const line = xy.map(([x, y], i) => `${i ? "L" : "M"}${x},${y}`).join(" ");
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** "10:00" → "10:00 AM". */
+function clock(t) {
+  const [h, m] = String(t).split(":").map(Number);
+  return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+}
+
+/** Card title with a small KaratFlow-tinted icon and an optional link on the right. */
+function CardHeading({ icon, title, action }) {
   return (
-    <svg
-      className="kf-stat-spark"
-      viewBox={`0 0 ${w} ${h}`}
-      preserveAspectRatio="none"
-      aria-hidden="true"
+    <InlineStack
+      align="space-between"
+      blockAlign="center"
+      gap="200"
+      wrap={false}
     >
-      <defs>
-        <linearGradient id="kf-spark-fill" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#C5A46D" stopOpacity=".35" />
-          <stop offset="1" stopColor="#C5A46D" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <path d={`${line} L${w},${h} L0,${h} Z`} fill="url(#kf-spark-fill)" />
-      <path
-        d={line}
-        fill="none"
-        stroke="#C5A46D"
-        strokeWidth="1.6"
-        vectorEffect="non-scaling-stroke"
-      />
-    </svg>
+      <InlineStack gap="300" blockAlign="center" wrap={false}>
+        <span className="kf-icon" aria-hidden="true">
+          <Icon d={ICONS[icon]} size={18} />
+        </span>
+        <Text as="h2" variant="headingMd">
+          {title}
+        </Text>
+      </InlineStack>
+      {action ? (
+        <Button variant="plain" url={action.url}>
+          {action.content}
+        </Button>
+      ) : null}
+    </InlineStack>
   );
 }
 
 // ---------------------------------------------------------------------------
-// Sections
+// 1. Header + search + live prices
 // ---------------------------------------------------------------------------
 
-function TopBar({ live, onRefresh, refreshing }) {
+function HeaderCard({ live, prices, onRefresh, refreshing }) {
+  const { money } = useShop();
   const { shop } = useLoaderData();
+  const [q, setQ] = useState("");
   const status = liveStatus(live);
+  const statusText =
+    status === "live" ? "Live" : status === "stale" ? "Delayed" : "Offline";
   return (
-    <div className="kf-top">
-      <KaratLogo size={22} />
-      <Form method="get" action="/app/products" className="kf-search">
-        <Icon d={ICONS.search} size={18} />
-        <input
-          type="search"
-          name="q"
-          placeholder="Search products…"
-          aria-label="Search products"
-        />
-      </Form>
-      <span className="kf-spacer" />
-      <span className="kf-pill">
-        <span className={`kf-dot ${status === "live" ? "" : status}`} />
-        {status === "live"
-          ? "Live prices"
-          : status === "stale"
-            ? "Prices delayed"
-            : "Prices offline"}
-        <button type="button" onClick={onRefresh} disabled={refreshing}>
-          {refreshing ? "Refreshing…" : "Refresh"}
-        </button>
-      </span>
-      <span className="kf-pill" title="Your Shopify store">
-        <ShopifyBag />
-        {shop.name}
-      </span>
-    </div>
+    <Card>
+      <InlineStack gap="400" align="space-between" blockAlign="center">
+        <InlineStack gap="300" blockAlign="center" wrap={false}>
+          <KaratLogo size={22} />
+          <Text as="span" tone="subdued" variant="bodySm">
+            {shop.name}
+          </Text>
+        </InlineStack>
+        <div className="kf-search">
+          <Form method="get" action="/app/products">
+            <TextField
+              label="Search products"
+              labelHidden
+              name="q"
+              value={q}
+              onChange={setQ}
+              placeholder="Search products by name, SKU or tag"
+              autoComplete="off"
+              prefix={<Icon d={ICONS.search} size={16} />}
+            />
+          </Form>
+        </div>
+        <InlineStack gap="400" blockAlign="center">
+          <BlockStack gap="0">
+            <Text as="span" variant="bodySm" tone="subdued">
+              24K gold / g
+            </Text>
+            <Text as="span" variant="headingSm">
+              <span className="kf-num">
+                {prices.gram24 > 0 ? money.format(prices.gram24) : "—"}
+              </span>
+            </Text>
+          </BlockStack>
+          <BlockStack gap="0">
+            <Text as="span" variant="bodySm" tone="subdued">
+              Silver 999 / g
+            </Text>
+            <Text as="span" variant="headingSm">
+              <span className="kf-num">
+                {prices.gramSilver > 0 ? money.format(prices.gramSilver) : "—"}
+              </span>
+            </Text>
+          </BlockStack>
+          <Badge
+            tone={
+              status === "live"
+                ? "success"
+                : status === "stale"
+                  ? "warning"
+                  : "critical"
+            }
+          >
+            <InlineStack gap="100" blockAlign="center" wrap={false}>
+              <span className={`kf-dot ${status === "live" ? "" : status}`} />
+              {statusText}
+            </InlineStack>
+          </Badge>
+          <Button onClick={onRefresh} loading={refreshing} size="slim">
+            Refresh
+          </Button>
+        </InlineStack>
+      </InlineStack>
+    </Card>
   );
 }
 
-const ShopifyBag = () => (
-  <svg width="16" height="18" viewBox="0 0 16 18" aria-hidden="true">
-    <path
-      d="M3 5h10l1.2 11.2a1 1 0 0 1-1 1.1H2.8a1 1 0 0 1-1-1.1L3 5z"
-      fill="#95BF47"
-    />
-    <path
-      d="M5.5 7V4.5a2.5 2.5 0 0 1 5 0V7"
-      fill="none"
-      stroke="#5E8E3E"
-      strokeWidth="1.4"
-      strokeLinecap="round"
-    />
-  </svg>
-);
+// ---------------------------------------------------------------------------
+// 2. Automatic updates + gold & silver rates
+// ---------------------------------------------------------------------------
 
-function Hero({ auto, live, prices }) {
+function AutoAndRatesCard({ auto, live, prices, settings }) {
   const { money } = useShop();
   const friendly = useFriendlyDate();
-  const status = liveStatus(live);
-  const times = auto.times || [];
-  const timesText = times.length
-    ? `every day at ${times
-        .map((t) => {
-          const [h, m] = String(t).split(":").map(Number);
-          const ampm = h >= 12 ? "PM" : "AM";
-          return `${((h + 11) % 12) + 1}:${String(m || 0).padStart(2, "0")} ${ampm}`;
-        })
-        .join(", ")}`
-    : "";
-  return (
-    <section className="kf-hero" aria-label="Price updates">
-      <div>
-        <h2>
-          {auto.enabled
-            ? "Prices update automatically"
-            : "Prices update when you apply them"}
-        </h2>
-        <p>
-          {auto.enabled
-            ? `Your store prices are synced with the latest gold rates${timesText ? `, ${timesText}` : ""}.`
-            : "Preview the new prices at today's gold rate, then apply them in one click. You can also switch on automatic updates."}
-        </p>
-        <div className="kf-hero-actions">
-          {auto.enabled && auto.next && (
-            <span className="kf-chip">
-              <Icon d={ICONS.calendar} size={15} />
-              Next update: {friendly(auto.next)}
+  const included = PURITIES.filter((p) =>
+    settings.includeKarats.includes(p.key),
+  );
+  const gold = included.filter((p) => p.metal === "gold");
+  const silver = included.filter((p) => p.metal === "silver");
+  const rateList = (list) =>
+    list.map((p) => {
+      const price = prices.byKarat[p.key]?.price;
+      return (
+        <div key={p.key} className="kf-rate">
+          <Text as="span">
+            <span
+              className="kf-swatch"
+              style={{
+                background: p.metal === "gold" ? "#C5A46D" : "#B8BCC4",
+              }}
+            />
+            {p.label}
+          </Text>
+          <Text as="span" fontWeight="semibold">
+            <span className="kf-num">
+              {price > 0 ? money.format(price) : "—"}
             </span>
+          </Text>
+        </div>
+      );
+    });
+  return (
+    <Card>
+      <InlineGrid columns={{ xs: 1, md: 2 }} gap="600">
+        <BlockStack gap="400">
+          <CardHeading icon="sync" title="Automatic updates" />
+          <InlineStack gap="200" blockAlign="center">
+            <Badge tone={auto.enabled ? "success" : undefined}>
+              {auto.enabled ? "On" : "Off"}
+            </Badge>
+            <Text as="p" tone="subdued">
+              {auto.enabled
+                ? `Every day at ${(auto.times || []).map(clock).join(", ")}`
+                : "Prices change only when you apply them."}
+            </Text>
+          </InlineStack>
+          {auto.enabled && auto.next ? (
+            <Text as="p">
+              Next update: <b>{friendly(auto.next)}</b>
+            </Text>
+          ) : null}
+          {auto.enabled && auto.timerStale ? (
+            <Text as="p" tone="caution">
+              The update timer hasn&apos;t called in for a while, so automatic
+              updates may not run.
+            </Text>
+          ) : null}
+          <InlineStack gap="200">
+            <Button variant="primary" url="/app/updates">
+              Update prices now
+            </Button>
+            <Button url="/app/settings">
+              {auto.enabled ? "Change schedule" : "Turn on"}
+            </Button>
+          </InlineStack>
+        </BlockStack>
+        <BlockStack gap="300">
+          <CardHeading
+            icon="tag"
+            title="Gold & silver rates"
+            action={{ content: "Metal rates", url: "/app/rates" }}
+          />
+          <Text as="p" variant="bodySm" tone="subdued">
+            Price per gram in your store currency, premium included
+            {live.priceSource?.short
+              ? ` · source: ${live.priceSource.short}`
+              : ""}
+          </Text>
+          {included.length ? (
+            <InlineGrid
+              columns={silver.length && gold.length ? 2 : 1}
+              gap="600"
+            >
+              {gold.length ? <div>{rateList(gold)}</div> : null}
+              {silver.length ? <div>{rateList(silver)}</div> : null}
+            </InlineGrid>
+          ) : (
+            <Text as="p" tone="subdued">
+              No karats are switched on yet.
+            </Text>
           )}
-          <Link to="/app/updates" className="kf-btn gold">
-            Update prices now
-          </Link>
-          <Link to="/app/settings" className="kf-btn ghost">
-            {auto.enabled ? "Change times" : "Turn on automatic updates"}
-          </Link>
-        </div>
-      </div>
-      <div className="kf-live">
-        <div className="kf-live-label">
-          <span className={`kf-live-dot ${status === "live" ? "" : status}`} />
-          24K gold · per gram
-        </div>
-        <div className="kf-live-price">
-          {prices.gram24 > 0 ? money.format(prices.gram24) : "—"}
-        </div>
-        {live.usdPerOunce > 0 && (
-          <div className="kf-live-sub">
-            {usd.format(live.usdPerOunce)} /oz global spot
-          </div>
-        )}
-        {prices.gramSilver > 0 && (
-          <div className="kf-live-sub">
-            Fine silver {money.format(prices.gramSilver)} /g
-          </div>
-        )}
-      </div>
-      <div className="kf-hero-art" aria-hidden="true">
-        <KaratMark size={96} />
-      </div>
-    </section>
+        </BlockStack>
+      </InlineGrid>
+    </Card>
   );
 }
 
-function StatCards({ totals, runs, connections }) {
-  const friendly = useFriendlyDate();
-  const lastRun = runs.find((r) => r.kind === "apply" || r.kind === "auto");
-  const applied = [...runs]
-    .reverse()
-    .filter((r) => r.kind === "apply" || r.kind === "auto")
-    .map((r) => r.updatedCount);
-  const others = connections.filter((c) => c.enabled !== false);
-  const storeNames = ["Shopify", ...others.map((c) => c.name)];
+// ---------------------------------------------------------------------------
+// 3. Small status cards
+// ---------------------------------------------------------------------------
 
+function StatCard({ icon, title, value, children, action }) {
   return (
-    <div className="kf-stats">
-      <Link to="/app/products" className="kf-card kf-stat">
-        <span className="kf-icon">
-          <Icon d={ICONS.chart} />
-        </span>
-        <div className="kf-stat-body">
-          <div className="kf-stat-label">Total products</div>
-          <div className="kf-stat-value">{totals ? totals.products : "—"}</div>
-          <div className="kf-stat-help">
-            {totals ? (
-              <>
-                <span className="kf-good">{totals.ready} ready</span>
-                {totals.skipped ? (
-                  <span className="kf-warn">· {totals.skipped} to fix</span>
-                ) : null}
-              </>
-            ) : (
-              "Could not load products"
-            )}
-          </div>
-        </div>
-      </Link>
+    <Card>
+      <BlockStack gap="300">
+        <CardHeading icon={icon} title={title} action={action} />
+        <Text as="p" variant="headingLg">
+          <span className="kf-num">{value}</span>
+        </Text>
+        {children}
+      </BlockStack>
+    </Card>
+  );
+}
 
-      <Link to="/app/history" className="kf-card kf-stat">
-        <span className="kf-icon">
-          <Icon d={ICONS.sync} />
-        </span>
-        <div className="kf-stat-body">
-          <div className="kf-stat-label">Last update</div>
-          <div className="kf-stat-value">
-            {lastRun ? friendly(lastRun.createdAt) : "Never"}
-          </div>
-          <div className="kf-stat-help">
-            {!lastRun ? (
-              "No updates yet"
-            ) : lastRun.undone ? (
-              <span className="kf-warn">Undone</span>
-            ) : lastRun.failedCount ? (
-              <span className="kf-bad">{lastRun.failedCount} failed</span>
-            ) : (
-              <span className="kf-good">
-                ✓ Success · {lastRun.updatedCount} price
-                {lastRun.updatedCount === 1 ? "" : "s"}
-              </span>
-            )}
-          </div>
-        </div>
-      </Link>
+function LastUpdateCard({ runs }) {
+  const friendly = useFriendlyDate();
+  const last = runs.find((r) => r.kind === "apply" || r.kind === "auto");
+  return (
+    <StatCard
+      icon="calendar"
+      title="Last update"
+      value={last ? friendly(last.createdAt) : "Never"}
+      action={{ content: "History", url: "/app/history" }}
+    >
+      {!last ? (
+        <Text as="p" tone="subdued">
+          No prices have been updated yet.
+        </Text>
+      ) : (
+        <InlineStack gap="200" blockAlign="center">
+          {last.undone ? (
+            <Badge>Undone</Badge>
+          ) : last.failedCount ? (
+            <Badge tone="critical">{`${last.failedCount} failed`}</Badge>
+          ) : (
+            <Badge tone="success">Success</Badge>
+          )}
+          <Text as="span" tone="subdued">
+            {plural(last.updatedCount || 0, "price")} changed ·{" "}
+            {last.kind === "auto" ? "automatic" : "manual"}
+          </Text>
+        </InlineStack>
+      )}
+    </StatCard>
+  );
+}
 
-      <Link to="/app/updates" className="kf-card kf-stat">
-        <span className="kf-icon">
-          <Icon d={ICONS.tag} />
-        </span>
-        <div className="kf-stat-body">
-          <div className="kf-stat-label">Price changes</div>
-          <div className="kf-stat-value">
-            {totals
-              ? totals.toChange
-                ? `+${totals.toChange} product${totals.toChange === 1 ? "" : "s"}`
-                : "Up to date"
-              : "—"}
-          </div>
-          <div className="kf-stat-help">
-            {totals
-              ? totals.toChange
-                ? "Would change at today's rate"
-                : "Prices match today's rate"
-              : ""}
-          </div>
-          <MiniSpark values={applied} />
-        </div>
-      </Link>
+function ProductsCard({ totals }) {
+  return (
+    <StatCard
+      icon="chart"
+      title="Total products"
+      value={totals ? totals.products : "—"}
+      action={{ content: "Products", url: "/app/products" }}
+    >
+      {totals ? (
+        <InlineStack gap="200" blockAlign="center">
+          <Badge tone="success">{`${totals.ready} ready`}</Badge>
+          {totals.skipped ? (
+            <Badge tone="warning">{`${totals.skipped} to fix`}</Badge>
+          ) : null}
+          <Text as="span" tone="subdued">
+            {totals.metals.gold} gold · {totals.metals.silver} silver
+          </Text>
+        </InlineStack>
+      ) : (
+        <Text as="p" tone="subdued">
+          Couldn&apos;t load products from Shopify. Try Refresh.
+        </Text>
+      )}
+    </StatCard>
+  );
+}
 
-      <Link to="/app/connections" className="kf-card kf-stat">
-        <span className="kf-icon">
-          <Icon d={ICONS.store} />
-        </span>
-        <div className="kf-stat-body">
-          <div className="kf-stat-label">Connected stores</div>
-          <div className="kf-stat-value">
-            {storeNames.length} store{storeNames.length === 1 ? "" : "s"}
-          </div>
-          <div className="kf-stat-help">
-            <ShopifyBag />
-            {storeNames.join(" · ")}
-          </div>
-        </div>
-      </Link>
-    </div>
+function StoresCard({ connections }) {
+  const others = connections.filter((c) => c.enabled !== false);
+  return (
+    <StatCard
+      icon="store"
+      title="Connected stores"
+      value={plural(1 + others.length, "store")}
+      action={{
+        content: others.length ? "Manage" : "Connect",
+        url: "/app/settings",
+      }}
+    >
+      <InlineStack gap="200">
+        <Badge tone="success">Shopify</Badge>
+        {others.map((c) => (
+          <Badge
+            key={c.name}
+            tone={/fail|error/i.test(c.lastStatus || "") ? "critical" : "info"}
+          >
+            {c.name}
+          </Badge>
+        ))}
+        {!others.length ? (
+          <Text as="span" tone="subdued">
+            Connect Odoo to copy prices by SKU.
+          </Text>
+        ) : null}
+      </InlineStack>
+    </StatCard>
+  );
+}
+
+function PendingCard({ auto, totals }) {
+  const latest = auto.latest;
+  const waiting =
+    latest &&
+    latest.status === "held" &&
+    !(auto.lastManualAt && auto.lastManualAt > latest.slot)
+      ? latest.heldCount || 0
+      : 0;
+  return (
+    <StatCard
+      icon="alert"
+      title="Pending approvals"
+      value={waiting ? plural(waiting, "price") : "Nothing waiting"}
+      action={{ content: "Review", url: "/app/updates" }}
+    >
+      <Text as="p" tone="subdued">
+        {waiting
+          ? "Big changes held by your safety rules. Check and apply them on Price Updates."
+          : totals?.toChange
+            ? `${plural(totals.toChange, "product")} would change at today's rate.`
+            : "All prices match today's rate."}
+      </Text>
+    </StatCard>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 4. Recent activity + price trends
+// ---------------------------------------------------------------------------
+
+const ACTIVITY = {
+  apply: "Prices updated",
+  auto: "Automatic update",
+  undo: "Update undone",
+  restore: "Price restored",
+  settings: "Settings changed",
+  fix: "Product fixed",
+  sync: "Copied to other store",
+  connection: "Connected stores",
+};
+
+function ActivityCard({ activity }) {
+  const friendly = useFriendlyDate();
+  return (
+    <Card>
+      <BlockStack gap="300">
+        <CardHeading
+          icon="pulse"
+          title="Recent activity"
+          action={{ content: "View all", url: "/app/history" }}
+        />
+        {!activity.length ? (
+          <Text as="p" tone="subdued">
+            Nothing yet. Price updates, settings changes and fixes will show
+            here.
+          </Text>
+        ) : (
+          <BlockStack gap="0">
+            {activity.map((a, i) => {
+              const bad = /fail|problem|error/i.test(a.summary);
+              return (
+                <Box
+                  key={a.id}
+                  paddingBlock="200"
+                  borderBlockStartWidth={i ? "025" : "0"}
+                  borderColor="border-secondary"
+                >
+                  <InlineStack
+                    align="space-between"
+                    gap="200"
+                    blockAlign="start"
+                    wrap={false}
+                  >
+                    <BlockStack gap="050">
+                      <Text as="span" fontWeight="semibold">
+                        {ACTIVITY[a.action] || a.action}
+                      </Text>
+                      <Text as="span" variant="bodySm" tone="subdued">
+                        {a.summary}
+                      </Text>
+                    </BlockStack>
+                    <BlockStack gap="100" inlineAlign="end">
+                      <Text as="span" variant="bodySm" tone="subdued">
+                        <span style={{ whiteSpace: "nowrap" }}>
+                          {friendly(a.createdAt)}
+                        </span>
+                      </Text>
+                      {bad ? <Badge tone="critical">Check</Badge> : null}
+                    </BlockStack>
+                  </InlineStack>
+                </Box>
+              );
+            })}
+          </BlockStack>
+        )}
+      </BlockStack>
+    </Card>
   );
 }
 
@@ -575,27 +650,27 @@ const RANGES = [
   { id: 90, label: "90D" },
 ];
 
-function TrendCard({ history, prices, settings }) {
+function TrendCard({ history, prices }) {
   const { money, money0 } = useShop();
-  const [range, setRange] = useState(7);
+  const [metal, setMetal] = useState("gold");
+  const [range, setRange] = useState(30);
   const [hover, setHover] = useState(null);
-
-  // Oldest first, gold per gram (pure 24k, no premium) in the store currency.
+  const color = metal === "gold" ? "#C5A46D" : "#8A8F98";
+  // Oldest first, price per gram of the pure metal (no premium) in the store currency.
   const points = useMemo(
     () =>
       [...(history || [])]
-        .filter((h) => h.gold > 0)
+        .filter((h) => h[metal] > 0)
         .slice(0, range)
         .reverse(),
-    [history, range],
+    [history, range, metal],
   );
-  const first = points[0]?.gold;
-  const last = points[points.length - 1]?.gold;
+  const first = points[0]?.[metal];
+  const last = points[points.length - 1]?.[metal];
   const change = points.length > 1 ? ((last - first) / first) * 100 : null;
-
   // Draw at the real width so the labels never stretch on wide screens.
   const box = useRef(null);
-  const [W, setW] = useState(640);
+  const [W, setW] = useState(560);
   useEffect(() => {
     const el = box.current;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
@@ -606,9 +681,9 @@ function TrendCard({ history, prices, settings }) {
     ro.observe(el);
     return () => ro.disconnect();
   }, [points.length]);
-  const H = 240;
-  const pad = { l: 64, r: 16, t: 16, b: 28 };
-  const values = points.map((p) => p.gold);
+  const H = 220;
+  const pad = { l: 64, r: 12, t: 12, b: 26 };
+  const values = points.map((p) => p[metal]);
   const rawMin = Math.min(...values);
   const rawMax = Math.max(...values);
   const spread = rawMax - rawMin || rawMax * 0.01 || 1;
@@ -619,10 +694,16 @@ function TrendCard({ history, prices, settings }) {
     (points.length > 1 ? (i / (points.length - 1)) * (W - pad.l - pad.r) : 0);
   const y = (v) => pad.t + (1 - (v - min) / (max - min)) * (H - pad.t - pad.b);
   const line = points
-    .map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.gold).toFixed(1)}`)
+    .map(
+      (p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p[metal]).toFixed(1)}`,
+    )
     .join(" ");
   const ticks = [0, 1, 2, 3].map((k) => min + ((max - min) * k) / 3);
-  const labelEvery = Math.max(1, Math.ceil(points.length / 7));
+  // About one date label per 90px, so they never overlap on a phone.
+  const labelEvery = Math.max(
+    1,
+    Math.ceil(points.length / Math.max(2, Math.floor(W / 90))),
+  );
   const dayLabel = (day) =>
     new Date(`${day}T12:00:00Z`).toLocaleDateString("en-US", {
       month: "short",
@@ -630,7 +711,6 @@ function TrendCard({ history, prices, settings }) {
       timeZone: "UTC",
     });
   const shown = hover ?? points.length - 1;
-
   const onMove = (e) => {
     const rect = e.currentTarget.getBoundingClientRect();
     const px = ((e.clientX - rect.left) / rect.width) * W;
@@ -639,252 +719,161 @@ function TrendCard({ history, prices, settings }) {
     );
     setHover(Math.min(points.length - 1, Math.max(0, i)));
   };
-
-  const included = PURITIES.filter((p) =>
-    settings.includeKarats.includes(p.key),
-  );
-
+  const nowPrice = metal === "gold" ? prices.gram24 : prices.gramSilver;
   return (
-    <section className="kf-card" aria-label="Gold price trend">
-      <div className="kf-head">
-        <h2 className="kf-title">
-          <Icon d={ICONS.bars} />
-          Gold price trend
-        </h2>
-        <div className="kf-tabs" role="group" aria-label="Range">
-          {RANGES.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              aria-pressed={range === r.id}
-              onClick={() => {
-                setRange(r.id);
-                setHover(null);
-              }}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="kf-big">
-        <strong>{prices.gram24 > 0 ? money.format(prices.gram24) : "—"}</strong>
-        {change !== null && (
-          <span className={change >= 0 ? "kf-good" : "kf-bad"}>
-            {change >= 0 ? "↑" : "↓"} {change >= 0 ? "+" : ""}
-            {change.toFixed(1)}%
-          </span>
-        )}
-        <small>24K per gram, live</small>
-      </div>
-
-      {points.length < 2 ? (
-        <div className="kf-empty">
-          The chart fills in as KaratFlow saves one gold price a day. Check back
-          tomorrow.
-        </div>
-      ) : (
-        <div className="kf-chart" ref={box}>
-          <svg
-            viewBox={`0 0 ${W} ${H}`}
-            preserveAspectRatio="none"
-            onMouseMove={onMove}
-            onMouseLeave={() => setHover(null)}
-            role="img"
-            aria-label={`24K gold per gram over the last ${points.length} days`}
-          >
-            <defs>
-              <linearGradient id="kf-area" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stopColor="#C5A46D" stopOpacity=".38" />
-                <stop offset="1" stopColor="#C5A46D" stopOpacity="0" />
-              </linearGradient>
-            </defs>
-            {ticks.map((t) => (
-              <g key={t}>
-                <line
-                  x1={pad.l}
-                  x2={W - pad.r}
-                  y1={y(t)}
-                  y2={y(t)}
-                  stroke="#EFEAE0"
-                  vectorEffect="non-scaling-stroke"
-                />
-                <text x={pad.l - 10} y={y(t) + 4} textAnchor="end">
-                  {money0.format(t)}
-                </text>
-              </g>
-            ))}
-            <path
-              d={`${line} L${x(points.length - 1)},${H - pad.b} L${x(0)},${H - pad.b} Z`}
-              fill="url(#kf-area)"
-            />
-            <path
-              d={line}
-              fill="none"
-              stroke="#C5A46D"
-              strokeWidth="2.5"
-              strokeLinejoin="round"
-              vectorEffect="non-scaling-stroke"
-            />
-            {points.length <= 31 &&
-              points.map((p, i) => (
-                <circle
-                  key={p.day}
-                  cx={x(i)}
-                  cy={y(p.gold)}
-                  r={i === shown ? 5 : 3}
-                  fill={i === shown ? "#C5A46D" : "#fff"}
-                  stroke={i === shown ? "#171A20" : "#C5A46D"}
-                  strokeWidth={i === shown ? 2 : 1.5}
-                  vectorEffect="non-scaling-stroke"
-                />
+    <Card>
+      <BlockStack gap="300">
+        <InlineStack align="space-between" blockAlign="center" gap="200">
+          <CardHeading icon="bars" title="Gold & silver price trends" />
+          <InlineStack gap="200">
+            <ButtonGroup variant="segmented">
+              {["gold", "silver"].map((m) => (
+                <Button
+                  key={m}
+                  size="slim"
+                  pressed={metal === m}
+                  onClick={() => {
+                    setMetal(m);
+                    setHover(null);
+                  }}
+                >
+                  {m === "gold" ? "Gold" : "Silver"}
+                </Button>
               ))}
-            {points.length > 31 && (
+            </ButtonGroup>
+            <ButtonGroup variant="segmented">
+              {RANGES.map((r) => (
+                <Button
+                  key={r.id}
+                  size="slim"
+                  pressed={range === r.id}
+                  onClick={() => {
+                    setRange(r.id);
+                    setHover(null);
+                  }}
+                >
+                  {r.label}
+                </Button>
+              ))}
+            </ButtonGroup>
+          </InlineStack>
+        </InlineStack>
+        <InlineStack gap="200" blockAlign="baseline">
+          <Text as="span" variant="headingLg">
+            <span className="kf-num">
+              {nowPrice > 0 ? money.format(nowPrice) : "—"}
+            </span>
+          </Text>
+          {change !== null && (
+            <Text as="span" tone={change >= 0 ? "success" : "critical"}>
+              {change >= 0 ? "↑ +" : "↓ "}
+              {change.toFixed(1)}%
+            </Text>
+          )}
+          <Text as="span" variant="bodySm" tone="subdued">
+            {metal === "gold" ? "24K" : "Silver 999"} per gram, live
+          </Text>
+        </InlineStack>
+        {points.length < 2 ? (
+          <Text as="p" tone="subdued">
+            The chart fills in as KaratFlow saves one price a day. Check back
+            tomorrow.
+          </Text>
+        ) : (
+          <div className="kf-chart" ref={box}>
+            <svg
+              viewBox={`0 0 ${W} ${H}`}
+              preserveAspectRatio="none"
+              onMouseMove={onMove}
+              onMouseLeave={() => setHover(null)}
+              role="img"
+              aria-label={`${metal} per gram over the last ${points.length} days`}
+            >
+              <defs>
+                <linearGradient id="kf-area" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0" stopColor={color} stopOpacity=".28" />
+                  <stop offset="1" stopColor={color} stopOpacity="0" />
+                </linearGradient>
+              </defs>
+              {ticks.map((t) => (
+                <g key={t}>
+                  <line
+                    x1={pad.l}
+                    x2={W - pad.r}
+                    y1={y(t)}
+                    y2={y(t)}
+                    stroke="#EBEBEB"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                  <text x={pad.l - 8} y={y(t) + 4} textAnchor="end">
+                    {money0.format(t)}
+                  </text>
+                </g>
+              ))}
+              <path
+                d={`${line} L${x(points.length - 1)},${H - pad.b} L${x(0)},${H - pad.b} Z`}
+                fill="url(#kf-area)"
+              />
+              <path
+                d={line}
+                fill="none"
+                stroke={color}
+                strokeWidth="2.5"
+                strokeLinejoin="round"
+                vectorEffect="non-scaling-stroke"
+              />
               <circle
                 cx={x(shown)}
-                cy={y(points[shown].gold)}
+                cy={y(points[shown][metal])}
                 r="5"
-                fill="#C5A46D"
-                stroke="#171A20"
+                fill={color}
+                stroke="#fff"
                 strokeWidth="2"
               />
+              {points.map((p, i) =>
+                (i % labelEvery === 0 &&
+                  points.length - 1 - i >= labelEvery / 2) ||
+                i === points.length - 1 ? (
+                  <text
+                    key={`l${p.day}`}
+                    x={x(i)}
+                    y={H - 6}
+                    textAnchor={
+                      i === 0
+                        ? "start"
+                        : i === points.length - 1
+                          ? "end"
+                          : "middle"
+                    }
+                  >
+                    {dayLabel(p.day)}
+                  </text>
+                ) : null,
+              )}
+            </svg>
+            {hover !== null && (
+              <div
+                className="kf-tip"
+                style={{
+                  left: `${(x(shown) / W) * 100}%`,
+                  top: `${((y(points[shown][metal]) - 10) / H) * 100}%`,
+                  transform: `translate(${shown > points.length * 0.75 ? "-100%" : shown < points.length * 0.25 ? "0" : "-50%"}, -100%)`,
+                }}
+              >
+                {money.format(points[shown][metal])}
+                <span>{dayLabel(points[shown].day)}</span>
+              </div>
             )}
-            {points.map((p, i) =>
-              i % labelEvery === 0 || i === points.length - 1 ? (
-                <text
-                  key={`l${p.day}`}
-                  x={x(i)}
-                  y={H - 6}
-                  textAnchor={
-                    i === 0
-                      ? "start"
-                      : i === points.length - 1
-                        ? "end"
-                        : "middle"
-                  }
-                >
-                  {dayLabel(p.day)}
-                </text>
-              ) : null,
-            )}
-          </svg>
-          <div
-            className="kf-tip"
-            style={{
-              left: `${(x(shown) / W) * 100}%`,
-              top: `${((y(points[shown].gold) - 12) / H) * 100}%`,
-              // Keep the label inside the card at both ends of the chart.
-              transform: `translate(${shown > points.length * 0.75 ? "-100%" : shown < points.length * 0.25 ? "0" : "-50%"}, -100%)`,
-            }}
-          >
-            {money.format(points[shown].gold)}
-            <span>{dayLabel(points[shown].day)}</span>
           </div>
-        </div>
-      )}
-
-      {included.length > 0 && (
-        <div className="kf-karats" aria-label="Today's prices per gram">
-          {included.map((p) => {
-            const price = prices.byKarat[p.key]?.price;
-            return (
-              <span key={p.key} className={`kf-karat ${p.metal}`}>
-                <b>{p.label}</b>
-                {price > 0 ? money0.format(price) : "—"}
-              </span>
-            );
-          })}
-          <Link
-            to="/app/rates"
-            className="kf-more"
-            style={{ marginLeft: "auto" }}
-          >
-            Metal rates <Icon d={ICONS.arrow} size={14} />
-          </Link>
-        </div>
-      )}
-    </section>
+        )}
+      </BlockStack>
+    </Card>
   );
 }
 
-const ACTIVITY = {
-  apply: { title: "Prices updated", tone: "gold", tag: "green" },
-  auto: { title: "Automatic update", tone: "gold", tag: "green" },
-  undo: { title: "Update undone", tone: "", tag: "sage" },
-  restore: { title: "Price restored", tone: "", tag: "sage" },
-  settings: { title: "Settings changed", tone: "", tag: "" },
-  fix: { title: "Product fixed", tone: "", tag: "" },
-  sync: { title: "Copied to other store", tone: "", tag: "sage" },
-  connection: { title: "Connected stores", tone: "", tag: "sage" },
-};
-
-function activityTag(a) {
-  const m = a.summary.match(/(\d+) (?:new )?prices?/);
-  if ((a.action === "apply" || a.action === "auto") && m)
-    return `+${m[1]} product${m[1] === "1" ? "" : "s"}`;
-  if (/fail|problem|error/i.test(a.summary)) return "Check";
-  return {
-    settings: "Settings",
-    fix: "Products",
-    sync: "Sync",
-    connection: "Stores",
-    undo: "Undo",
-    restore: "History",
-    auto: "Auto",
-    apply: "Manual",
-  }[a.action];
-}
-
-function ActivityCard({ activity }) {
-  const friendly = useFriendlyDate();
-  return (
-    <section className="kf-card" aria-label="Recent activity">
-      <div className="kf-head">
-        <h2 className="kf-title">
-          <Icon d={ICONS.pulse} />
-          Recent activity
-        </h2>
-        <Link to="/app/history" className="kf-more">
-          View all <Icon d={ICONS.arrow} size={14} />
-        </Link>
-      </div>
-      {!activity.length ? (
-        <div className="kf-empty">
-          Nothing yet. Price updates, settings changes and fixes will show here.
-        </div>
-      ) : (
-        <ul className="kf-timeline">
-          {activity.map((a) => {
-            const meta = ACTIVITY[a.action] || { title: a.action, tone: "" };
-            const bad = /fail|problem|error/i.test(a.summary);
-            return (
-              <li key={a.id}>
-                <span
-                  className={`kf-tl-dot ${bad ? "bad" : meta.tone}`}
-                  aria-hidden="true"
-                >
-                  <Icon
-                    d={bad ? ICONS.alert : meta.tone ? ICONS.check : ICONS.info}
-                    size={14}
-                  />
-                </span>
-                <div style={{ minWidth: 0 }}>
-                  <div className="kf-tl-title">{meta.title}</div>
-                  <div className="kf-tl-sub" title={a.summary}>
-                    {friendly(a.createdAt)} · {a.summary}
-                  </div>
-                </div>
-                <span className={`kf-tag ${bad ? "red" : meta.tag}`}>
-                  {activityTag(a)}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </section>
-  );
-}
+// ---------------------------------------------------------------------------
+// 5. Active pricing formula + quick actions
+// ---------------------------------------------------------------------------
 
 const LABELS = Object.fromEntries(VARIABLES.map((v) => [v.name, v.label]));
 
@@ -898,88 +887,60 @@ function readable(expression) {
     .trim();
 }
 
-function FormulasCard({ settings }) {
+function FormulaCard({ settings }) {
   const active = activeFormulaOf(settings);
-  const rest = settings.formulas.filter((f) => f.id !== active?.id);
-  // Show the store's own formulas first, then the templates.
-  rest.sort(
-    (a, b) =>
-      Number(b.id.startsWith("custom-")) - Number(a.id.startsWith("custom-")),
-  );
-  const list = [active, ...rest].filter(Boolean).slice(0, 3);
+  const byCategory = (settings.formulaAssignments || []).length;
   return (
-    <section className="kf-card" aria-label="Pricing formulas">
-      <div className="kf-head">
-        <h2 className="kf-title">
-          <Icon d={ICONS.formula} />
-          Pricing formulas
-        </h2>
-        <Link to="/app/pricing" className="kf-more">
-          Manage formulas <Icon d={ICONS.arrow} size={14} />
-        </Link>
-      </div>
-      <div className="kf-formulas">
-        {list.map((f) => {
-          const isActive = f.id === active?.id;
-          return (
-            <Link
-              key={f.id}
-              to="/app/pricing"
-              className={`kf-formula ${isActive ? "active" : ""}`}
-            >
-              <div className="kf-formula-head">
-                <span className="kf-formula-name">
-                  {isActive && (
-                    <span className="kf-check" aria-hidden="true">
-                      <Icon d={ICONS.check} size={12} />
-                    </span>
-                  )}
-                  <span>{f.name}</span>
-                </span>
-                {isActive && <span className="kf-tag">Active</span>}
-              </div>
-              <div className="kf-formula-expr">{readable(f.expression)}</div>
-              {isActive && settings.vat?.enabled ? (
-                <div className="kf-formula-expr" style={{ marginTop: 4 }}>
-                  + {settings.vat.pct}% VAT on{" "}
-                  {settings.vat.basis === "workmanship"
-                    ? "workmanship"
-                    : "the total"}
-                </div>
-              ) : null}
-            </Link>
-          );
-        })}
-      </div>
-    </section>
+    <Card>
+      <BlockStack gap="300">
+        <CardHeading
+          icon="formula"
+          title="Active pricing formula"
+          action={{ content: "Edit", url: "/app/pricing" }}
+        />
+        <InlineStack gap="200" blockAlign="center">
+          <Text as="span" variant="headingSm">
+            {active?.name || "No formula"}
+          </Text>
+          <Badge tone="success">Active</Badge>
+        </InlineStack>
+        <div className="kf-formula">{readable(active?.expression)}</div>
+        <InlineStack gap="200">
+          {settings.vat?.enabled ? (
+            <Badge>{`+${settings.vat.pct}% VAT on ${settings.vat.basis === "workmanship" ? "workmanship" : "the total"}`}</Badge>
+          ) : null}
+          {byCategory ? (
+            <Badge tone="info">{`${plural(byCategory, "category formula")}`}</Badge>
+          ) : null}
+        </InlineStack>
+      </BlockStack>
+    </Card>
   );
 }
 
-function StoresPromo({ connections }) {
-  const connected = connections.length > 0;
+const QUICK = [
+  { label: "Preview and update prices", url: "/app/updates" },
+  { label: "Fix skipped products", url: "/app/products" },
+  { label: "Change metal rates", url: "/app/rates" },
+  { label: "Edit making charges", url: "/app/charges" },
+  { label: "Undo or view history", url: "/app/history" },
+  { label: "Settings", url: "/app/settings" },
+];
+
+function QuickActionsCard() {
   return (
-    <section className="kf-promo" aria-label="Connected stores">
-      <span className="kf-icon small" aria-hidden="true">
-        <Icon d={ICONS.store} size={18} />
-      </span>
-      <div style={{ position: "relative", zIndex: 1 }}>
-        <h3>
-          {connected ? "One price, every store" : "Sell on more channels"}
-        </h3>
-        <p>
-          {connected
-            ? "KaratFlow copies your new Shopify prices to your other stores by SKU after every update."
-            : "Keep your Odoo prices in step with Shopify. KaratFlow copies each new price by SKU after every update."}
-        </p>
-        <Link to="/app/connections" className="kf-btn gold">
-          {connected ? "Manage stores" : "Connect a store"}
-          <Icon d={ICONS.arrow} size={16} />
-        </Link>
-      </div>
-      <span className="kf-promo-art" aria-hidden="true">
-        <KaratMark size={150} tone="white" />
-      </span>
-    </section>
+    <Card>
+      <BlockStack gap="300">
+        <CardHeading icon="arrow" title="Quick actions" />
+        <InlineGrid columns={{ xs: 1, sm: 2 }} gap="200">
+          {QUICK.map((a) => (
+            <Button key={a.url} url={a.url} textAlign="start" fullWidth>
+              {a.label}
+            </Button>
+          ))}
+        </InlineGrid>
+      </BlockStack>
+    </Card>
   );
 }
 
@@ -996,9 +957,14 @@ export default function Dashboard() {
   return (
     <AppPage shop={data.shop} title="Dashboard" hideHeader>
       <style dangerouslySetInnerHTML={{ __html: DASH_STYLES }} />
-      <div className="kf">
+      <div className="kf-dash">
         <BlockStack gap="400">
-          <TopBar live={live} onRefresh={refresh} refreshing={refreshing} />
+          <HeaderCard
+            live={live}
+            prices={prices}
+            onRefresh={refresh}
+            refreshing={refreshing}
+          />
           <ShopAlerts live={live} settings={settings} shop={data.shop} />
           <AutoRunBanner
             autoRun={data.auto.latest}
@@ -1008,24 +974,26 @@ export default function Dashboard() {
               url: "/app/updates",
             }}
           />
-          <Hero auto={data.auto} live={live} prices={prices} />
-          <StatCards
-            totals={totals}
-            runs={runs}
-            connections={data.connections}
+          <AutoAndRatesCard
+            auto={data.auto}
+            live={live}
+            prices={prices}
+            settings={settings}
           />
-          <div className="kf-row">
-            <TrendCard
-              history={data.history}
-              prices={prices}
-              settings={settings}
-            />
+          <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+            <LastUpdateCard runs={runs} />
+            <ProductsCard totals={totals} />
+            <StoresCard connections={data.connections} />
+            <PendingCard auto={data.auto} totals={totals} />
+          </InlineGrid>
+          <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
             <ActivityCard activity={data.activity} />
-          </div>
-          <div className="kf-row">
-            <FormulasCard settings={settings} />
-            <StoresPromo connections={data.connections} />
-          </div>
+            <TrendCard history={data.history} prices={prices} />
+          </InlineGrid>
+          <InlineGrid columns={{ xs: 1, md: 2 }} gap="400">
+            <FormulaCard settings={settings} />
+            <QuickActionsCard />
+          </InlineGrid>
         </BlockStack>
       </div>
     </AppPage>

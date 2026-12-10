@@ -30,7 +30,6 @@ import { loadContext, pageAction } from "../lib/pages.server";
 import { autoSummary } from "../lib/auto.server";
 import { connectionSummary } from "../lib/stores.server";
 import { canEncrypt } from "../lib/crypto.server";
-import { PURITIES } from "../lib/pricing";
 import { UPGRADE } from "../lib/plans";
 
 export const meta = () => [{ title: "Settings · KaratFlow" }];
@@ -56,7 +55,6 @@ export const loader = async ({ request }) => {
 export const action = pageAction;
 
 const KEYS = [
-  "includeKarats",
   "warnChangePct",
   "maxRateJumpPct",
   "minPricePerPiece",
@@ -328,20 +326,13 @@ export default function Settings() {
     "/app/settings?_data=routes%2Fapp.settings",
   );
   const { settings, set } = form;
-  const toggle = (k, on) =>
-    set(
-      "includeKarats",
-      on
-        ? [...new Set([...settings.includeKarats, k])]
-        : settings.includeKarats.filter((x) => x !== k),
-    );
   const tax = data.taxesIncluded;
 
   return (
     <AppPage
       shop={data.shop}
       title="Settings"
-      subtitle="General options for price updates"
+      subtitle="Automatic updates, safety rules, connected stores and your plan"
       primaryAction={{
         content: "Save",
         onAction: form.save,
@@ -363,32 +354,14 @@ export default function Settings() {
         <Layout>
           <Layout.Section>
             <BlockStack gap="400">
-              <Card>
-                <BlockStack gap="300">
-                  <BlockStack gap="100">
-                    <Text as="h2" variant="headingMd">
-                      Karats to update
-                    </Text>
-                    <Text as="p" tone="subdued">
-                      Only products with these karats or purities get new
-                      prices. The others are left alone.
-                    </Text>
-                  </BlockStack>
-                  <InlineGrid columns={{ xs: 2, sm: 3, md: 5 }} gap="200">
-                    {PURITIES.map((p) => (
-                      <Checkbox
-                        key={p.key}
-                        label={
-                          p.metal === "silver" ? p.label : `Gold ${p.label}`
-                        }
-                        checked={settings.includeKarats.includes(p.key)}
-                        onChange={(on) => toggle(p.key, on)}
-                      />
-                    ))}
-                  </InlineGrid>
-                </BlockStack>
-              </Card>
-
+              <AutoCard
+                settings={settings}
+                set={set}
+                timeZone={data.shop.timeZone}
+                timerReady={data.timerReady}
+                summary={data.auto}
+                locked={data.plan?.canAuto === false}
+              />
               <Card>
                 <BlockStack gap="300">
                   <Text as="h2" variant="headingMd">
@@ -431,14 +404,6 @@ export default function Settings() {
                   />
                 </BlockStack>
               </Card>
-              <AutoCard
-                settings={settings}
-                set={set}
-                timeZone={data.shop.timeZone}
-                timerReady={data.timerReady}
-                summary={data.auto}
-                locked={data.plan?.canAuto === false}
-              />
               <SaveBar form={form} />
               <OdooCard
                 initial={data.connections}
@@ -450,6 +415,23 @@ export default function Settings() {
 
           <Layout.Section variant="oneThird">
             <BlockStack gap="400">
+              <Card>
+                <BlockStack gap="200">
+                  <InlineStack align="space-between" blockAlign="center">
+                    <Text as="h2" variant="headingMd">
+                      Your plan
+                    </Text>
+                    {data.plan?.name ? <Badge>{data.plan.name}</Badge> : null}
+                  </InlineStack>
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    See what each plan includes, or change plans.
+                  </Text>
+                  <InlineStack>
+                    <Button url="/app/plan">View plans</Button>
+                  </InlineStack>
+                </BlockStack>
+              </Card>
+
               <Card>
                 <BlockStack gap="300">
                   <Text as="h2" variant="headingMd">
