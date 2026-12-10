@@ -721,6 +721,11 @@ export function PreviewTable({ rows, selected, onSelect }) {
                     {[r.variantTitle, r.sku].filter(Boolean).join(" · ")}
                   </Text>
                 )}
+                {r.diamond && (
+                  <Text as="span" variant="bodySm" tone="subdued">
+                    {`Diamonds ${num.format(r.diamond.carat)} ct ${r.diamond.colour}/${r.diamond.clarity} × ${money.format(r.diamond.pricePerCarat)}/ct = ${money.format(r.diamond.value)}`}
+                  </Text>
+                )}
               </BlockStack>
             </InlineStack>
           </IndexTable.Cell>

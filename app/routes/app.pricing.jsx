@@ -10,6 +10,7 @@ import {
   useSettingsForm,
 } from "../components/ui";
 import {
+  DiamondsCard,
   FormulaCard,
   MakingChargesCard,
   OptionalCostsCard,
@@ -41,6 +42,7 @@ const KEYS = [
   "fixedFee",
   "profitPct",
   "vat",
+  "diamonds",
   "discountPerPiece",
   "rounding",
 ];
@@ -88,6 +90,11 @@ export default function Pricing() {
               <MakingChargesCard
                 settings={settings}
                 setSettings={setSettings}
+              />
+              <DiamondsCard
+                settings={settings}
+                setSettings={setSettings}
+                usdRate={prices.usdRate}
               />
               <OptionalCostsCard settings={settings} set={set} />
             </BlockStack>
