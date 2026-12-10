@@ -315,6 +315,40 @@ function cleanRates(rates, allowEmpty) {
   return out;
 }
 
+export const MAX_WEIGHT_TIERS = 20;
+
+/**
+ * Weight tiers of a group (for bars, coins...): [{ from, rate }] where `from` is the
+ * weight in grams the tier starts at and `rate` the making charge per gram from that
+ * weight up. Sorted by weight; rows with no weight or a repeated weight are dropped.
+ */
+export function cleanTiers(tiers) {
+  if (!Array.isArray(tiers)) return [];
+  const byFrom = new Map();
+  for (const t of tiers) {
+    if (!t || typeof t !== "object") continue;
+    if (t.from === "" || t.from === null || t.from === undefined) continue;
+    const from = Math.round(Math.max(0, toNumber(t.from, -1)) * 1000) / 1000;
+    if (!(toNumber(t.from, -1) >= 0) || byFrom.has(from)) continue;
+    byFrom.set(from, { from, rate: Math.max(0, toNumber(t.rate, 0)) });
+    if (byFrom.size >= MAX_WEIGHT_TIERS) break;
+  }
+  return [...byFrom.values()].sort((a, b) => a.from - b.from);
+}
+
+/**
+ * The tier for a weight: the heaviest tier whose `from` is at or below the weight.
+ * A piece lighter than the first tier uses the first tier (the dearest one), so it is
+ * never priced cheaper by accident. Returns null when there are no tiers.
+ */
+export function tierFor(tiers, weight) {
+  if (!tiers?.length) return null;
+  const w = toNumber(weight, 0);
+  let hit = tiers[0];
+  for (const t of tiers) if (t.from <= w + 1e-9) hit = t;
+  return hit;
+}
+
 /**
  * makingDefault, makingGroups and ungrouped from saved settings.
  * Settings saved before groups existed have only `making` (Local / Imported per
@@ -382,6 +416,14 @@ export function normalizeMaking(input, legacyMaking) {
       discount: cleanDiscount(g.discount, true),
     };
     if (ORIGINS.includes(g.legacyOrigin)) group.legacyOrigin = g.legacyOrigin;
+    const tiers = cleanTiers(g.tiers);
+    if (g.tiered && tiers.length) {
+      group.tiered = true;
+      group.tiers = tiers;
+    } else if (tiers.length) {
+      // Keep typed tiers while the switch is off, so turning it back on restores them.
+      group.tiers = tiers;
+    }
     makingGroups.push(group);
   }
   return {
@@ -419,11 +461,19 @@ export function makingGroupFor(product, origin, settings) {
 /**
  * The making charge per gram for one piece, after the making discount.
  * Priority: the product's own making_charge metafield (final: no group rate, no
- * discount) > the group's rate > Default's rate. Discount: the group's own, else
- * Default's (never both). It never takes the making charge below 0.
- * Returns { rate, discount: {type, value}, discountPerGram, perGram, fromProduct }.
+ * discount) > the group's weight tier (when the group is priced by weight) > the
+ * group's rate > Default's rate. Discount: the group's own, else Default's (never
+ * both). It never takes the making charge below 0.
+ * weight: the piece's weight in grams (only used by groups priced by weight tier).
+ * Returns { rate, discount: {type, value}, discountPerGram, perGram, fromProduct, tier }.
  */
-export function makingCharge(settings, karat, group, productOverride = null) {
+export function makingCharge(
+  settings,
+  karat,
+  group,
+  productOverride = null,
+  weight = null,
+) {
   if (productOverride !== null && productOverride !== undefined) {
     return {
       rate: productOverride,
@@ -431,12 +481,15 @@ export function makingCharge(settings, karat, group, productOverride = null) {
       discountPerGram: 0,
       perGram: productOverride,
       fromProduct: true,
+      tier: null,
     };
   }
   const def = settings.makingDefault;
+  const tier = group?.tiered ? tierFor(group.tiers, weight) : null;
   const groupRate = group?.rates?.[karat];
-  const rate =
-    groupRate !== "" && groupRate !== undefined && groupRate !== null
+  const rate = tier
+    ? tier.rate
+    : groupRate !== "" && groupRate !== undefined && groupRate !== null
       ? groupRate
       : (def?.rates?.[karat] ?? 0);
   const discount =
@@ -455,6 +508,7 @@ export function makingCharge(settings, karat, group, productOverride = null) {
     discountPerGram: cut,
     perGram,
     fromProduct: false,
+    tier,
   };
 }
 
@@ -961,7 +1015,13 @@ export function buildPlan(products, settings, prices, options = {}) {
         continue;
       }
 
-      const mc = makingCharge(settings, d.karat, group, d.makingOverride);
+      const mc = makingCharge(
+        settings,
+        d.karat,
+        group,
+        d.makingOverride,
+        d.weight,
+      );
       const makingPerGram = mc.perGram;
       const vars = {
         metal_price: gram,
@@ -1032,6 +1092,7 @@ export function buildPlan(products, settings, prices, options = {}) {
         makingDiscountPerGram: mc.discountPerGram,
         makingPerGram,
         makingFromProduct: mc.fromProduct,
+        makingTier: mc.tier,
         pieceDiscount: parsed.variables.includes("discount")
           ? vars.discount
           : 0,

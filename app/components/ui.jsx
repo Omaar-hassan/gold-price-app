@@ -642,6 +642,8 @@ export function MakingBreakdown({ row: r }) {
   } else if (r.makingPerGram !== undefined) {
     lines.push(`${money.format(r.makingPerGram)}/g`);
   }
+  if (r.makingTier && !r.makingFromProduct)
+    lines.unshift(`Weight tier: from ${num.format(r.makingTier.from)} g`);
   if (r.pieceDiscount > 0)
     lines.push(`Discount per piece −${money.format(r.pieceDiscount)}`);
   return (
