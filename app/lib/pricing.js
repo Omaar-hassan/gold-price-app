@@ -138,6 +138,12 @@ export const DEFAULT_SETTINGS = {
     templateId: t.id,
   })),
   activeFormulaId: "classic",
+  // Formulas per product category (Pro). The active formula above is the store's
+  // default; a product assigned here uses another formula. Each entry:
+  // { formulaId, tag: "formula:coins", collections: [{ id, title }] }. A product joins
+  // by the tag (added in Shopify, or by picking products in the app) or by being in
+  // one of the collections. A tag beats a collection; a real clash skips the product.
+  formulaAssignments: [],
   // Optional costs (shop-wide defaults; a product metafield can override them).
   wastagePct: 0, // % of the metal
   makingPct: 0, // % of the metal value
@@ -255,7 +261,14 @@ export function normalizeSettings(input = {}) {
       const active = formulas.some((f) => f.id === input.activeFormulaId)
         ? input.activeFormulaId
         : "classic";
-      return { formulas, activeFormulaId: active };
+      return {
+        formulas,
+        activeFormulaId: active,
+        formulaAssignments: normalizeFormulaAssignments(
+          input.formulaAssignments,
+          formulas,
+        ),
+      };
     })(),
     wastagePct: Math.max(0, toNumber(s.wastagePct, 0)),
     makingPct: Math.max(0, toNumber(s.makingPct, 0)),
@@ -274,6 +287,146 @@ export function normalizeSettings(input = {}) {
         : DEFAULT_SETTINGS.auto.times,
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// Formulas per product category
+// ---------------------------------------------------------------------------
+
+export const FORMULA_TAG_PREFIX = "formula:";
+// Tag that keeps a product on the store's default formula on purpose (it beats a
+// collection assignment).
+export const DEFAULT_FORMULA_TAG = "formula:default";
+export const MAX_ASSIGNED_COLLECTIONS = 20;
+
+/** "Gold Coins" -> "formula:gold-coins". Accepts "formula:x" or "x". */
+export function formulaTag(text) {
+  const raw = String(text ?? "")
+    .trim()
+    .toLowerCase()
+    .replace(/^formula\s*:\s*/, "");
+  const slug = raw
+    .replace(/[^\p{L}\p{N}]+/gu, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return slug ? `${FORMULA_TAG_PREFIX}${slug}` : "";
+}
+
+const COLLECTION_GID = /^gid:\/\/shopify\/Collection\/\d+$/;
+
+/**
+ * Clean saved assignments: known formulas only, one entry per formula, every tag
+ * used once, and every collection given to one formula only (the first keeps it),
+ * so the settings themselves can never hold a clash.
+ */
+export function normalizeFormulaAssignments(input, formulas) {
+  if (!Array.isArray(input)) return [];
+  const byId = new Map(formulas.map((f) => [f.id, f]));
+  const seenFormulas = new Set();
+  const seenTags = new Set([DEFAULT_FORMULA_TAG]);
+  const seenCollections = new Set();
+  const out = [];
+  for (const a of input) {
+    if (!a || typeof a !== "object") continue;
+    const formula = byId.get(String(a.formulaId ?? ""));
+    if (!formula || seenFormulas.has(formula.id)) continue;
+    const tag = formulaTag(a.tag || formula.name);
+    if (!tag || seenTags.has(tag)) continue;
+    const collections = [];
+    for (const c of Array.isArray(a.collections) ? a.collections : []) {
+      const id = String(c?.id ?? "");
+      if (!COLLECTION_GID.test(id) || seenCollections.has(id)) continue;
+      if (collections.length >= MAX_ASSIGNED_COLLECTIONS) break;
+      seenCollections.add(id);
+      collections.push({
+        id,
+        title: String(c.title ?? "").slice(0, 120) || "Collection",
+      });
+    }
+    seenFormulas.add(formula.id);
+    seenTags.add(tag);
+    out.push({ formulaId: formula.id, tag, collections });
+  }
+  return out;
+}
+
+/** Every collection id used by an assignment (their products must be loaded). */
+export function assignedCollectionIds(settings) {
+  return (settings.formulaAssignments || []).flatMap((a) =>
+    a.collections.map((c) => c.id),
+  );
+}
+
+/**
+ * Which formula prices a product. Returns { formula, matchedBy, conflict }:
+ * matchedBy "tag", "collection" or null (store default); conflict is a readable
+ * reason when the product matches two formulas the same way (it is then skipped).
+ * 1. Formula tags (formula:default counts as one). One match wins over collections.
+ * 2. Collections. One formula wins.
+ * 3. The store's active formula.
+ */
+export function formulaFor(product, settings) {
+  const fallback = activeFormula(settings);
+  const assignments = settings.formulaAssignments || [];
+  const byId = new Map(settings.formulas.map((f) => [f.id, f]));
+  const pick = (list) => [...new Set(list)].map((id) => byId.get(id));
+  const names = (list) =>
+    list
+      .map((f) => `"${f.name}"`)
+      .join(" and ")
+      .replace(/ and (?=.* and )/g, ", ");
+
+  const tags = new Set(
+    (product.tags || []).map((t) => String(t).trim().toLowerCase()),
+  );
+  const tagIds = assignments
+    .filter((a) => tags.has(a.tag))
+    .map((a) => a.formulaId);
+  if (tags.has(DEFAULT_FORMULA_TAG)) tagIds.push(fallback.id);
+  const byTag = pick(tagIds);
+  if (byTag.length === 1)
+    return { formula: byTag[0], matchedBy: "tag", conflict: null };
+  if (byTag.length > 1)
+    return {
+      formula: null,
+      matchedBy: "tag",
+      conflict: `Tagged for ${byTag.length} formulas: ${names(byTag)}`,
+    };
+
+  const inCollections = new Set(product.collectionIds || []);
+  const colIds = assignments
+    .filter((a) => a.collections.some((c) => inCollections.has(c.id)))
+    .map((a) => a.formulaId);
+  const byCollection = pick(colIds);
+  if (byCollection.length === 1)
+    return {
+      formula: byCollection[0],
+      matchedBy: "collection",
+      conflict: null,
+    };
+  if (byCollection.length > 1)
+    return {
+      formula: null,
+      matchedBy: "collection",
+      conflict: `In collections of ${byCollection.length} formulas: ${names(byCollection)}`,
+    };
+
+  return { formula: fallback, matchedBy: null, conflict: null };
+}
+
+/**
+ * Products per formula, for the Pricing page: { counts: { [formulaId]: n },
+ * conflicts: n, total: n }. The default formula counts the products that use it.
+ */
+export function formulaCounts(products, settings) {
+  const counts = {};
+  let conflicts = 0;
+  for (const product of products) {
+    const r = formulaFor(product, settings);
+    if (r.conflict) conflicts++;
+    else counts[r.formula.id] = (counts[r.formula.id] || 0) + 1;
+  }
+  return { counts, conflicts, total: products.length };
 }
 
 // ---------------------------------------------------------------------------
@@ -988,7 +1141,36 @@ export function buildPlan(products, settings, prices, options = {}) {
   const vatBlocked =
     Boolean(settings.vat?.enabled) && options.taxesIncluded === false;
 
+  // Formulas per product category: a product's collections must be loaded, or a
+  // product could silently get the default formula instead of its own.
+  const assignments = settings.formulaAssignments || [];
+  if (
+    assignedCollectionIds(settings).length &&
+    products.some((p) => !Array.isArray(p.collectionIds))
+  ) {
+    return {
+      rows,
+      skipped,
+      formulaError:
+        "The products' collections could not be read, so no prices were calculated. Please try again.",
+    };
+  }
+  const parsedById = new Map([[formula.id, parsed]]);
+  const parsedFor = (f) => {
+    if (!parsedById.has(f.id)) {
+      try {
+        parsedById.set(f.id, parseFormula(f.expression));
+      } catch (error) {
+        parsedById.set(f.id, { error: error.message });
+      }
+    }
+    return parsedById.get(f.id);
+  };
+
   for (const product of products) {
+    const assigned = assignments.length
+      ? formulaFor(product, settings)
+      : { formula, matchedBy: null, conflict: null };
     for (const variant of product.variants) {
       const d = detectVariant(product, variant);
       const base = {
@@ -1005,6 +1187,9 @@ export function buildPlan(products, settings, prices, options = {}) {
         originSource: d.originSource,
         weight: d.weight,
         weightSource: d.weightSource,
+        formulaId: assigned.formula?.id || null,
+        formulaName: assigned.formula?.name || null,
+        formulaMatchedBy: assigned.matchedBy,
       };
 
       if (!d.karat) {
@@ -1018,6 +1203,22 @@ export function buildPlan(products, settings, prices, options = {}) {
         continue;
       }
       if (!settings.includeKarats.includes(d.karat)) continue;
+      if (assigned.conflict) {
+        skipped.push({
+          ...base,
+          reason: `${assigned.conflict}. Pick one with Fix.`,
+          formulaConflict: true,
+        });
+        continue;
+      }
+      const itemParsed = parsedFor(assigned.formula);
+      if (itemParsed.error) {
+        skipped.push({
+          ...base,
+          reason: `The formula "${assigned.formula.name}" is invalid: ${itemParsed.error}`,
+        });
+        continue;
+      }
 
       const { group, matchedBy } = makingGroupFor(product, d.origin, settings);
       base.groupId = group?.id || null;
@@ -1082,7 +1283,7 @@ export function buildPlan(products, settings, prices, options = {}) {
       };
       let calc;
       try {
-        calc = priceWithFormula(parsed, vars, settings, !vatBlocked);
+        calc = priceWithFormula(itemParsed, vars, settings, !vatBlocked);
       } catch (error) {
         skipped.push({
           ...base,
@@ -1139,7 +1340,7 @@ export function buildPlan(products, settings, prices, options = {}) {
         makingPerGram,
         makingFromProduct: mc.fromProduct,
         makingTier: mc.tier,
-        pieceDiscount: parsed.variables.includes("discount")
+        pieceDiscount: itemParsed.variables.includes("discount")
           ? vars.discount
           : 0,
         stoneCost: vars.stone_cost,
@@ -1234,7 +1435,11 @@ export function productOverview(products, settings, prices, options = {}) {
         // Not priced and not skipped: the purity is not included in updates.
         const d = detectVariant(product, variant);
         const g = makingGroupFor(product, d.origin, settings);
+        const f = formulaFor(product, settings);
         items.push({
+          formulaId: f.formula?.id || null,
+          formulaName: f.formula?.name || null,
+          formulaMatchedBy: f.matchedBy,
           ...base,
           groupId: g.group?.id || null,
           groupName:

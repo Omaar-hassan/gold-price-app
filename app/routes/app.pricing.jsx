@@ -11,6 +11,7 @@ import {
 } from "../components/ui";
 import {
   DiamondsCard,
+  FormulaAssignCard,
   FormulaCard,
   MakingChargesCard,
   OptionalCostsCard,
@@ -34,6 +35,7 @@ export const action = pageAction;
 const KEYS = [
   "formulas",
   "activeFormulaId",
+  "formulaAssignments",
   "makingDefault",
   "makingGroups",
   "ungrouped",
@@ -86,6 +88,12 @@ export default function Pricing() {
                 prices={prices}
                 taxesIncluded={data.taxesIncluded}
                 canCustom={data.plan?.canCustomFormula !== false}
+              />
+              <FormulaAssignCard
+                settings={settings}
+                setSettings={setSettings}
+                saved={form.saved}
+                canAssign={data.plan?.canAssignFormula !== false}
               />
               <MakingChargesCard
                 settings={settings}

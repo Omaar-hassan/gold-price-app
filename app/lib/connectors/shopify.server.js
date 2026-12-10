@@ -18,7 +18,7 @@ export function shopifyConnector(admin, shop) {
     storeId: shop,
     capabilities: { productFix: true, taxSetting: true },
     getStoreInfo: () => fetchShopInfo(admin, shop),
-    listProducts: () => fetchAllProducts(admin),
+    listProducts: (options) => fetchAllProducts(admin, options),
     getPrices: (variantIds) => fetchVariantPrices(admin, variantIds),
     setPrices: (changes) => applyPrices(admin, changes),
     saveProductFix: (productId, variantId, fix) =>

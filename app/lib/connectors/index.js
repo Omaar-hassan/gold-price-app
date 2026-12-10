@@ -14,7 +14,9 @@
 //   getStoreInfo()          -> { currency, taxesIncluded, timeZone }
 //                              currency: ISO code or null if it could not be read.
 //                              taxesIncluded: true | false | null (unknown).
-//   listProducts()          -> [Product]  every product, all variants (see below).
+//   listProducts(options)   -> [Product]  every product, all variants (see below).
+//                              options.collectionIds (Shopify only): also fill
+//                              product.collectionIds for these collections.
 //   getPrices(variantIds)   -> Map(variantId -> current price as a number).
 //                              A variant that no longer exists is missing.
 //   setPrices(changes)      -> { updated: [change], errors: [{ productId,

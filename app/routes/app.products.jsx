@@ -29,13 +29,17 @@ import { authenticate } from "../shopify.server";
 import { getShopLivePrice } from "../lib/goldPrice.server";
 import { loadSettings, logActivity } from "../lib/store.server";
 import {
+  DEFAULT_FORMULA_TAG,
   DEFAULT_MAKING_TAG,
   PURITIES,
   PURITY_BY_KEY,
+  assignedCollectionIds,
   karatPrices,
   productOverview,
   purityLabel,
 } from "../lib/pricing";
+import { getShopPlan } from "../lib/billing.server";
+import { planSettings } from "../lib/plans";
 import { shopFormat } from "../lib/format";
 import { actorOf } from "../lib/pages.server";
 import { shopifyConnector } from "../lib/connectors/shopify.server";
@@ -47,11 +51,16 @@ export const meta = () => [{ title: "Products · KaratFlow" }];
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
   const store = shopifyConnector(admin, session.shop);
-  const [shopInfo, settings, products] = await Promise.all([
+  const [shopInfo, saved, plan] = await Promise.all([
     store.getStoreInfo(),
     loadSettings(admin, session.shop),
-    store.listProducts(),
+    getShopPlan(admin, session.shop),
   ]);
+  // The plan may not allow every saved choice (after a downgrade).
+  const settings = planSettings(saved, plan);
+  const products = await store.listProducts({
+    collectionIds: assignedCollectionIds(settings),
+  });
   const currency = shopInfo.currency || settings.currency || "USD";
   const live = await getShopLivePrice(session.shop, settings, currency);
   const prices = karatPrices(live, settings);
@@ -65,6 +74,26 @@ export const loader = async ({ request }) => {
       name: g.name,
       tag: g.tag,
     })),
+    // Formulas per product category (Pro): the store default + assigned formulas.
+    formulas: settings.formulaAssignments.length
+      ? [
+          {
+            id: "default",
+            name: `Store default (${
+              settings.formulas.find((f) => f.id === settings.activeFormulaId)
+                ?.name || "Classic"
+            })`,
+            tag: DEFAULT_FORMULA_TAG,
+          },
+          ...settings.formulaAssignments.map((a) => ({
+            id: a.formulaId,
+            name:
+              settings.formulas.find((f) => f.id === a.formulaId)?.name ||
+              a.formulaId,
+            tag: a.tag,
+          })),
+        ]
+      : [],
     liveOk: live.ok,
     shop: { currency, timeZone: shopInfo.timeZone || "UTC" },
   });
@@ -108,6 +137,27 @@ export const action = async ({ request }) => {
     fix.removeTags = allTags.filter((t) => t !== fix.makingTag);
     fix.group = group ? group.name : "Default";
   }
+  if (body.formula) {
+    // "default" or an assigned formula. The other formula tags are removed so the
+    // product is on one formula only (a tag beats any collection).
+    const settings = planSettings(
+      await loadSettings(admin, session.shop),
+      await getShopPlan(admin, session.shop),
+    );
+    const assignment = settings.formulaAssignments.find(
+      (a) => a.formulaId === body.formula,
+    );
+    if (body.formula !== "default" && !assignment)
+      return json({ error: "Pick a formula." }, { status: 400 });
+    fix.formulaTag = assignment ? assignment.tag : DEFAULT_FORMULA_TAG;
+    fix.removeFormulaTags = [
+      DEFAULT_FORMULA_TAG,
+      ...settings.formulaAssignments.map((a) => a.tag),
+    ];
+    fix.formula = assignment
+      ? settings.formulas.find((f) => f.id === assignment.formulaId)?.name
+      : "store default";
+  }
   if (body.weight !== undefined && body.weight !== "") {
     const w = Number(String(body.weight).replace(",", "."));
     if (!(w > 0 && w <= 100000))
@@ -133,7 +183,15 @@ export const action = async ({ request }) => {
       `Fixed ${String(body.productTitle || "a product").slice(0, 200)}: ${Object.entries(
         fix,
       )
-        .filter(([k]) => !["makingTag", "removeTags"].includes(k))
+        .filter(
+          ([k]) =>
+            ![
+              "makingTag",
+              "removeTags",
+              "formulaTag",
+              "removeFormulaTags",
+            ].includes(k),
+        )
         .map(([k, v]) => `${k} ${v}${k === "weight" ? " g" : ""}`)
         .join(", ")}.`,
     );
@@ -194,7 +252,7 @@ const PURITY_OPTIONS = [
   })),
 ];
 // Small form to set what the app couldn't detect. Pre-filled with what it found.
-function FixModal({ item, groups, onClose, onSaved }) {
+function FixModal({ item, groups, formulas, onClose, onSaved }) {
   const [karat, setKarat] = useState(item.karat || "");
   const startGroup = item.groupMatchedBy ? item.groupId || "default" : "";
   const [group, setGroup] = useState(startGroup);
@@ -202,6 +260,18 @@ function FixModal({ item, groups, onClose, onSaved }) {
     { label: "Choose…", value: "" },
     { label: "Default (no group)", value: "default" },
     ...groups.map((g) => ({ label: `${g.name} (${g.tag})`, value: g.id })),
+  ];
+  // Start empty on a clash or a collection match, so saving without a choice
+  // doesn't add a tag.
+  const startFormula =
+    item.formulaMatchedBy === "tag" && item.formulaId
+      ? formulas.find((f) => f.id === item.formulaId && f.id !== "default")
+          ?.id || "default"
+      : "";
+  const [formula, setFormula] = useState(startFormula);
+  const formulaOptions = [
+    { label: "Choose…", value: "" },
+    ...formulas.map((f) => ({ label: `${f.name} (${f.tag})`, value: f.id })),
   ];
   const [weight, setWeight] = useState(item.weight ? String(item.weight) : "");
   const [saving, setSaving] = useState(false);
@@ -221,6 +291,7 @@ function FixModal({ item, groups, onClose, onSaved }) {
     // Only send what changed, so values found elsewhere are not copied needlessly.
     if (karat && karat !== item.karat) payload.karat = karat;
     if (group && group !== startGroup) payload.group = group;
+    if (formula && formula !== startFormula) payload.formula = formula;
     if (weight && Number(weight) !== item.weight) payload.weight = weight;
     if (Object.keys(payload).length === 2) {
       onClose();
@@ -276,6 +347,19 @@ function FixModal({ item, groups, onClose, onSaved }) {
             onChange={setGroup}
             helpText="Adds the group's tag to the product in Shopify. Applies to every variant."
           />
+          {formulas.length > 0 && (
+            <Select
+              label="Formula"
+              options={formulaOptions}
+              value={formula}
+              onChange={setFormula}
+              helpText={
+                item.formulaConflict
+                  ? "This product matches more than one formula. Pick one: its tag beats any collection."
+                  : "Adds the formula's tag to the product in Shopify. A tag beats any collection."
+              }
+            />
+          )}
           <TextField
             label="Metal weight"
             type="number"
@@ -416,6 +500,7 @@ export default function Products() {
                 { title: "Status" },
                 { title: "Metal / purity" },
                 { title: "Making group" },
+                ...(data.formulas?.length ? [{ title: "Formula" }] : []),
                 { title: "Weight" },
                 { title: "Current", alignment: "end" },
                 { title: "New", alignment: "end" },
@@ -493,6 +578,23 @@ export default function Products() {
                       missing="No group"
                     />
                   </IndexTable.Cell>
+                  {data.formulas?.length > 0 && (
+                    <IndexTable.Cell>
+                      <Detected
+                        value={i.formulaName}
+                        source={
+                          i.formulaMatchedBy === "tag"
+                            ? "tag"
+                            : i.formulaMatchedBy === "collection"
+                              ? "collection"
+                              : i.formulaName
+                                ? "store default"
+                                : null
+                        }
+                        missing={i.formulaConflict ? "Clash" : "—"}
+                      />
+                    </IndexTable.Cell>
+                  )}
                   <IndexTable.Cell>
                     <Detected
                       value={i.weight ? `${num.format(i.weight)} g` : null}
@@ -556,10 +658,13 @@ export default function Products() {
               then the title, tags, product type, variant title or SKU (for
               example &quot;21K&quot;, &quot;5.5g&quot;), and finally the
               shipping weight. The making group comes from a tag such as{" "}
-              <code>making:imported</code>. Use Fix to set what is missing, or
-              click a product name to edit it in Shopify. New prices here are an
-              estimate; prices only change when you press Preview and Apply on
-              the dashboard.
+              <code>making:imported</code>
+              {data.formulas?.length
+                ? ", and the formula from a tag such as formula:coins or a collection set on the Pricing page"
+                : ""}
+              . Use Fix to set what is missing, or click a product name to edit
+              it in Shopify. New prices here are an estimate; prices only change
+              when you press Preview and Apply on the dashboard.
             </Text>
           </BlockStack>
         </Card>
@@ -569,6 +674,7 @@ export default function Products() {
         <FixModal
           item={fixing}
           groups={data.groups || []}
+          formulas={data.formulas || []}
           onClose={() => setFixing(null)}
           onSaved={onSaved}
         />

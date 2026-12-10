@@ -11,7 +11,13 @@ import db from "../db.server";
 import { unauthenticated } from "../shopify.server";
 import { getShopLivePrice, rateJumps } from "./goldPrice.server";
 import { currencyProblem, rateProblem } from "./pages.server";
-import { buildPlan, karatPrices, PURITY_BY_KEY, toNumber } from "./pricing";
+import {
+  assignedCollectionIds,
+  buildPlan,
+  karatPrices,
+  PURITY_BY_KEY,
+  toNumber,
+} from "./pricing";
 import { dueSlot, nextSlot } from "./schedule";
 import { shopifyConnector } from "./connectors/shopify.server";
 import { syncConnectedStores } from "./stores.server";
@@ -69,7 +75,9 @@ export async function runShop(shop, admin, store, settings, shopInfo) {
   if (rateBlocked) return { status: "skipped", message: rateBlocked };
 
   const prices = karatPrices(live, settings);
-  const products = await store.listProducts();
+  const products = await store.listProducts({
+    collectionIds: assignedCollectionIds(settings),
+  });
   const plan = buildPlan(products, settings, prices, {
     taxesIncluded: shopInfo.taxesIncluded,
   });

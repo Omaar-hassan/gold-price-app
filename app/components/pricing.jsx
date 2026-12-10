@@ -1,6 +1,8 @@
 // Cards for the Pricing page: formula, making charges, optional costs, VAT, rules.
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useAppBridge } from "@shopify/app-bridge-react";
 import {
+  Badge,
   Banner,
   BlockStack,
   Box,
@@ -12,11 +14,14 @@ import {
   InlineStack,
   Link,
   Select,
+  Tag,
   Text,
   TextField,
 } from "@shopify/polaris";
 import {
+  DEFAULT_FORMULA_TAG,
   DEFAULT_MAKING_TAG,
+  formulaTag,
   MAKING_TAG_PREFIX,
   MAX_MAKING_GROUPS,
   MAX_WEIGHT_TIERS,
@@ -96,6 +101,9 @@ export function FormulaCard({
   const remove = () =>
     update({
       formulas: settings.formulas.filter((f) => f.id !== formula.id),
+      formulaAssignments: (settings.formulaAssignments || []).filter(
+        (a) => a.formulaId !== formula.id,
+      ),
       activeFormulaId: "classic",
     });
 
@@ -275,6 +283,344 @@ export function FormulaCard({
             </Text>
           )}
         </Box>
+      </BlockStack>
+    </Card>
+  );
+}
+
+const FORMULA_ASSIGN_URL =
+  "/app/formula-assign?_data=routes%2Fapp.formula-assign";
+
+/**
+ * Formulas per product category (Pro). The active formula is the store default;
+ * each assignment puts products on another formula by tag, collection or a manual
+ * pick (which adds the tag). Counts come from the saved settings.
+ */
+export function FormulaAssignCard({
+  settings,
+  setSettings,
+  saved,
+  canAssign = true,
+}) {
+  const shopify = useAppBridge();
+  const [adding, setAdding] = useState("");
+  const [counts, setCounts] = useState(null);
+  const [message, setMessage] = useState(null);
+  const [picking, setPicking] = useState(null);
+  const assignments = settings.formulaAssignments || [];
+  const savedAssignments = saved?.formulaAssignments || [];
+  const byId = new Map(settings.formulas.map((f) => [f.id, f]));
+  const fallback = byId.get(settings.activeFormulaId) || settings.formulas[0];
+  const savedKey = JSON.stringify([savedAssignments, saved?.activeFormulaId]);
+
+  const loadCounts = useCallback(async () => {
+    try {
+      const res = await fetch(FORMULA_ASSIGN_URL);
+      const body = await res.json().catch(() => null);
+      setCounts(res.ok && body?.counts ? body : null);
+    } catch {
+      setCounts(null);
+    }
+  }, []);
+  useEffect(() => {
+    if (canAssign && savedAssignments.length) loadCounts();
+    else setCounts(null);
+    // savedKey: recount after every save.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [savedKey, canAssign, loadCounts]);
+
+  const setAssignments = (fn) =>
+    setSettings((s) => ({
+      ...s,
+      formulaAssignments: fn(s.formulaAssignments || []),
+    }));
+  const patch = (formulaId, p) =>
+    setAssignments((list) =>
+      list.map((a) => (a.formulaId === formulaId ? { ...a, ...p } : a)),
+    );
+
+  const usedTags = new Set([
+    DEFAULT_FORMULA_TAG,
+    ...assignments.map((a) => a.tag),
+  ]);
+  const options = settings.formulas.filter(
+    (f) =>
+      f.id !== fallback.id && !assignments.some((a) => a.formulaId === f.id),
+  );
+  const assign = () => {
+    const f = byId.get(adding);
+    if (!f) return;
+    let tag = formulaTag(f.name) || formulaTag(f.id);
+    for (let i = 2; usedTags.has(tag); i++)
+      tag = `${formulaTag(f.name) || formulaTag(f.id)}-${i}`;
+    setAssignments((list) => [
+      ...list,
+      { formulaId: f.id, tag, collections: [] },
+    ]);
+    setAdding("");
+  };
+
+  const pickCollections = async (a) => {
+    setMessage(null);
+    const picked = await shopify.resourcePicker({
+      type: "collection",
+      multiple: true,
+      action: "select",
+      selectionIds: a.collections.map((c) => ({ id: c.id })),
+    });
+    if (!picked) return;
+    const elsewhere = new Map();
+    for (const other of assignments)
+      if (other.formulaId !== a.formulaId)
+        for (const c of other.collections)
+          elsewhere.set(c.id, byId.get(other.formulaId)?.name);
+    const taken = picked.filter((c) => elsewhere.has(c.id));
+    patch(a.formulaId, {
+      collections: picked
+        .filter((c) => !elsewhere.has(c.id))
+        .slice(0, 20)
+        .map((c) => ({ id: c.id, title: c.title })),
+    });
+    if (taken.length)
+      setMessage({
+        tone: "warning",
+        text: `${taken.map((c) => `"${c.title}"`).join(", ")} already belong${taken.length === 1 ? "s" : ""} to "${elsewhere.get(taken[0].id)}". A collection can only have one formula.`,
+      });
+  };
+
+  const pickProducts = async (a) => {
+    setMessage(null);
+    const picked = await shopify.resourcePicker({
+      type: "product",
+      multiple: true,
+      action: "select",
+      filter: { variants: false },
+    });
+    if (!picked?.length) return;
+    setPicking(a.formulaId);
+    try {
+      const res = await fetch(FORMULA_ASSIGN_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          formulaId: a.formulaId,
+          productIds: picked.map((p) => p.id),
+        }),
+      });
+      const body = await res.json().catch(() => null);
+      if (body?.updated)
+        setMessage({
+          tone: body.error ? "warning" : "success",
+          text: `Added ${a.tag} to ${body.updated} product${body.updated === 1 ? "" : "s"}.${body.error ? ` ${body.error}` : ""} Prices change only with Preview and Apply.`,
+        });
+      else
+        setMessage({
+          tone: "critical",
+          text: body?.error || `Could not save (error ${res.status}).`,
+        });
+      await loadCounts();
+    } catch {
+      setMessage({
+        tone: "critical",
+        text: "Lost the connection to the app server. Please try again in a few seconds.",
+      });
+    } finally {
+      setPicking(null);
+    }
+  };
+
+  const countBadge = (id, isSaved = true) => {
+    if (!isSaved) return <Badge tone="attention">Not saved yet</Badge>;
+    if (!counts) return null;
+    const c = counts.counts[id] || 0;
+    return (
+      <Badge tone={c ? "success" : undefined}>
+        {`${c.toLocaleString("en-US")} product${c === 1 ? "" : "s"}`}
+      </Badge>
+    );
+  };
+
+  return (
+    <Card>
+      <BlockStack gap="300">
+        <BlockStack gap="100">
+          <InlineStack gap="200" blockAlign="center">
+            <Text as="h2" variant="headingMd">
+              Formulas by product category
+            </Text>
+            {!canAssign && <Badge>Pro</Badge>}
+          </InlineStack>
+          <Text as="p" tone="subdued">
+            Give coins, bars, rings or any other group of products their own
+            formula. A product joins a formula with its tag (add it in Shopify
+            or with Pick products) or by being in one of its collections. A tag
+            beats a collection. A product that matches two formulas is skipped
+            until you pick one with Fix on the Products page.
+          </Text>
+        </BlockStack>
+        {!canAssign && <UpgradeNotice message={UPGRADE.assign} />}
+        {message && (
+          <Banner tone={message.tone} onDismiss={() => setMessage(null)}>
+            <p>{message.text}</p>
+          </Banner>
+        )}
+        {counts?.conflicts > 0 && (
+          <Banner tone="warning">
+            <p>
+              {counts.conflicts} product{counts.conflicts === 1 ? "" : "s"}{" "}
+              match more than one formula and{" "}
+              {counts.conflicts === 1 ? "is" : "are"} skipped.{" "}
+              <Link url="/app/products">Fix them on the Products page</Link>.
+            </p>
+          </Banner>
+        )}
+
+        <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+          <InlineStack align="space-between" blockAlign="center" gap="200">
+            <BlockStack gap="050">
+              <Text as="span" fontWeight="semibold">
+                Store default: {fallback.name}
+              </Text>
+              <Text as="span" variant="bodySm" tone="subdued">
+                Every product not assigned below. Tag{" "}
+                <code>{DEFAULT_FORMULA_TAG}</code> keeps a product here even if
+                it is in an assigned collection.
+              </Text>
+            </BlockStack>
+            {countBadge(fallback.id)}
+          </InlineStack>
+        </Box>
+
+        {assignments.map((a) => {
+          const f = byId.get(a.formulaId);
+          if (!f) return null;
+          const isSaved = savedAssignments.some(
+            (s) => s.formulaId === a.formulaId && s.tag === a.tag,
+          );
+          return (
+            <Box
+              key={a.formulaId}
+              borderColor="border"
+              borderWidth="025"
+              padding="300"
+              borderRadius="200"
+            >
+              <BlockStack gap="200">
+                <InlineStack
+                  align="space-between"
+                  blockAlign="start"
+                  gap="200"
+                  wrap={false}
+                >
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <BlockStack gap="050">
+                      <Text as="span" fontWeight="semibold">
+                        {f.name}
+                      </Text>
+                      <Text as="span" variant="bodySm" tone="subdued">
+                        <code>{f.expression}</code>
+                      </Text>
+                    </BlockStack>
+                  </div>
+                  {countBadge(a.formulaId, isSaved)}
+                </InlineStack>
+                <Text as="p" variant="bodySm">
+                  Tag: <code>{a.tag}</code>
+                </Text>
+                <InlineStack gap="100" blockAlign="center" wrap>
+                  <Text as="span" variant="bodySm">
+                    Collections:
+                  </Text>
+                  {a.collections.length ? (
+                    a.collections.map((c) => (
+                      <Tag
+                        key={c.id}
+                        onRemove={
+                          canAssign
+                            ? () =>
+                                patch(a.formulaId, {
+                                  collections: a.collections.filter(
+                                    (x) => x.id !== c.id,
+                                  ),
+                                })
+                            : undefined
+                        }
+                      >
+                        {c.title}
+                      </Tag>
+                    ))
+                  ) : (
+                    <Text as="span" variant="bodySm" tone="subdued">
+                      none
+                    </Text>
+                  )}
+                </InlineStack>
+                <InlineStack gap="200" wrap>
+                  <Button
+                    size="slim"
+                    onClick={() => pickCollections(a)}
+                    disabled={!canAssign}
+                  >
+                    Choose collections
+                  </Button>
+                  <Button
+                    size="slim"
+                    onClick={() => pickProducts(a)}
+                    disabled={!canAssign || !isSaved}
+                    loading={picking === a.formulaId}
+                  >
+                    Pick products
+                  </Button>
+                  <Button
+                    size="slim"
+                    variant="plain"
+                    tone="critical"
+                    onClick={() =>
+                      setAssignments((list) =>
+                        list.filter((x) => x.formulaId !== a.formulaId),
+                      )
+                    }
+                  >
+                    Remove
+                  </Button>
+                </InlineStack>
+                {!isSaved && canAssign && (
+                  <Text as="p" variant="bodySm" tone="subdued">
+                    Save the page to pick products for this formula.
+                  </Text>
+                )}
+              </BlockStack>
+            </Box>
+          );
+        })}
+
+        {canAssign && options.length > 0 && (
+          <InlineStack gap="200" blockAlign="end">
+            <div style={{ flex: 1, maxWidth: 320 }}>
+              <Select
+                label="Give a formula to some products"
+                options={[
+                  { label: "Choose a formula…", value: "" },
+                  ...options.map((f) => ({
+                    label: f.templateId ? f.name : `${f.name} (yours)`,
+                    value: f.id,
+                  })),
+                ]}
+                value={adding}
+                onChange={setAdding}
+              />
+            </div>
+            <Button onClick={assign} disabled={!adding}>
+              Assign
+            </Button>
+          </InlineStack>
+        )}
+        {canAssign && (
+          <Text as="p" variant="bodySm" tone="subdued">
+            Making groups, VAT, rounding and safety rules work the same for
+            every formula. Product counts update after you save.
+          </Text>
+        )}
       </BlockStack>
     </Card>
   );
