@@ -25,7 +25,13 @@ import {
   saveSettings,
   splitByCurrentPrice,
 } from "./store.server";
-import { buildPlan, karatPrices, PURITY_BY_KEY, toNumber } from "./pricing";
+import {
+  assignedCollectionIds,
+  buildPlan,
+  karatPrices,
+  PURITY_BY_KEY,
+  toNumber,
+} from "./pricing";
 
 /**
  * What every page needs: the shop facts, saved settings and the live price in the
@@ -118,6 +124,7 @@ const SETTING_LABELS = {
   minMetalValue: "metal value minimum",
   formulas: "formulas",
   activeFormulaId: "active formula",
+  formulaAssignments: "formulas per product category",
   wastagePct: "wastage",
   makingPct: "making %",
   fixedFee: "fixed fee",
@@ -167,11 +174,24 @@ export async function pageAction({ request }) {
       !shopPlan.canCustomFormula &&
       patch.activeFormulaId !== undefined &&
       !isTemplateFormula(patch.activeFormulaId);
-    if (!turnsOnAuto && !picksCustom) return null;
+    const assigns =
+      !shopPlan.canAssignFormula && patch.formulaAssignments !== undefined;
+    if (!turnsOnAuto && !picksCustom && !assigns) return null;
     const stored = await loadSettings(admin, shop);
     if (turnsOnAuto && !stored.auto?.enabled) return UPGRADE.auto;
     if (picksCustom && patch.activeFormulaId !== stored.activeFormulaId)
       return UPGRADE.formula;
+    // Saving the page unchanged, or removing assignments, is fine; adding or
+    // changing one is not.
+    if (assigns) {
+      const kept = new Set(
+        (stored.formulaAssignments || []).map((a) => JSON.stringify(a)),
+      );
+      const adds = (patch.formulaAssignments || []).some(
+        (a) => !kept.has(JSON.stringify(a)),
+      );
+      if (adds) return UPGRADE.assign;
+    }
     return null;
   };
 
@@ -235,7 +255,9 @@ export async function pageAction({ request }) {
           { status: 503 },
         );
       }
-      const products = await store.listProducts();
+      const products = await store.listProducts({
+        collectionIds: assignedCollectionIds(settings),
+      });
       const { taxesIncluded } = shopInfo;
       const images = Object.fromEntries(products.map((p) => [p.id, p.image]));
       const plan = buildPlan(products, settings, prices, { taxesIncluded });

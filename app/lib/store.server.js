@@ -128,8 +128,51 @@ function mapVariant(v) {
   };
 }
 
-/** Load every product in the store (all pages, all variants). */
-export async function fetchAllProducts(admin) {
+const COLLECTION_PRODUCTS_QUERY = `#graphql
+  query CollectionProducts($id: ID!, $cursor: String) {
+    collection(id: $id) {
+      products(first: 250, after: $cursor) {
+        pageInfo { hasNextPage endCursor }
+        nodes { id }
+      }
+    }
+  }
+`;
+
+/**
+ * Which products are in each of these collections. Returns Map productId ->
+ * [collectionId]. Only the collections used by formula assignments are read, so
+ * stores that don't use them make no extra calls. A deleted collection has no products.
+ */
+export async function fetchCollectionMembers(admin, collectionIds) {
+  const members = new Map();
+  for (const id of [...new Set(collectionIds || [])]) {
+    let cursor = null;
+    for (let page = 0; page < 400; page++) {
+      const data = await gql(admin, COLLECTION_PRODUCTS_QUERY, { id, cursor });
+      const conn = data.collection?.products;
+      if (!conn) break;
+      for (const p of conn.nodes) {
+        if (!members.has(p.id)) members.set(p.id, []);
+        members.get(p.id).push(id);
+      }
+      if (!conn.pageInfo.hasNextPage) break;
+      cursor = conn.pageInfo.endCursor;
+    }
+  }
+  return members;
+}
+
+/**
+ * Load every product in the store (all pages, all variants).
+ * options.collectionIds: collections to read (formula assignments); each product
+ * then gets collectionIds = the ones it is in.
+ */
+export async function fetchAllProducts(admin, options = {}) {
+  const collectionIds = options.collectionIds || [];
+  const membersPromise = collectionIds.length
+    ? fetchCollectionMembers(admin, collectionIds)
+    : null;
   const products = [];
   let cursor = null;
   for (let page = 0; page < 500; page++) {
@@ -187,6 +230,10 @@ export async function fetchAllProducts(admin) {
     }
     if (!conn.pageInfo.hasNextPage) break;
     cursor = conn.pageInfo.endCursor;
+  }
+  if (membersPromise) {
+    const members = await membersPromise;
+    for (const p of products) p.collectionIds = members.get(p.id) || [];
   }
   return products;
 }
@@ -633,6 +680,13 @@ export async function saveProductFix(admin, productId, variantId, fix) {
     const result = await gql(admin, FIX_SAVE, { metafields });
     check(result.metafieldsSet.userErrors);
   }
+  if (fix.formulaTag)
+    await setFormulaTag(
+      admin,
+      productId,
+      fix.formulaTag,
+      fix.removeFormulaTags,
+    );
   if (fix.makingTag) {
     if (fix.removeTags?.length) {
       const r = await gql(admin, TAGS_REMOVE, {
@@ -647,6 +701,24 @@ export async function saveProductFix(admin, productId, variantId, fix) {
     });
     check(a.tagsAdd.userErrors);
   }
+}
+
+/**
+ * Put a product on one formula: take off the other formula tags, then add `tag`.
+ * Never touches prices.
+ */
+export async function setFormulaTag(admin, productId, tag, removeTags = []) {
+  const check = (errors) => {
+    if (errors?.length)
+      throw new Error(errors.map((e) => e.message).join(", "));
+  };
+  const others = removeTags.filter((t) => t !== tag);
+  if (others.length) {
+    const r = await gql(admin, TAGS_REMOVE, { id: productId, tags: others });
+    check(r.tagsRemove.userErrors);
+  }
+  const a = await gql(admin, TAGS_ADD, { id: productId, tags: [tag] });
+  check(a.tagsAdd.userErrors);
 }
 
 // ---------------------------------------------------------------------------

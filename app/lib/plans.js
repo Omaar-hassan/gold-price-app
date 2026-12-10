@@ -43,6 +43,7 @@ export const PLANS = {
     features: [
       "Unlimited priced variants",
       "Automatic price updates at set times",
+      "A different formula per product category",
       "Copy prices to Odoo",
       "Everything in Starter",
     ],
@@ -77,6 +78,7 @@ export function planInfo(key, extra = {}) {
     canCustomFormula: plan.rank >= 1,
     canPriceHistory: plan.rank >= 1,
     canAuto: plan.rank >= 2,
+    canAssignFormula: plan.rank >= 2,
     canConnect: plan.rank >= 2,
     ...extra,
   };
@@ -101,6 +103,8 @@ export function planSettings(settings, plan) {
     out = { ...out, priceSource: DEFAULT_SOURCE };
   if (!plan.canCustomFormula && !isTemplateFormula(settings.activeFormulaId))
     out = { ...out, activeFormulaId: TEMPLATES[0].id };
+  if (!plan.canAssignFormula && settings.formulaAssignments?.length)
+    out = { ...out, formulaAssignments: [] };
   return out;
 }
 
@@ -118,6 +122,8 @@ export const UPGRADE = {
     "Choosing a gold price source is part of the Starter and Pro plans. Upgrade on the Plan page to use it.",
   formula:
     "Custom formulas are part of the Starter and Pro plans. Upgrade on the Plan page, or pick one of the 5 ready-made formulas.",
+  assign:
+    "A different formula per product category is part of the Pro plan. Upgrade on the Plan page to assign formulas by tag, collection or product.",
   history:
     "Price history per variant is part of the Starter and Pro plans. Upgrade on the Plan page to see and restore old prices.",
 };

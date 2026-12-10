@@ -18,7 +18,13 @@ import { autoSummary } from "../lib/auto.server";
 import { recentRates } from "../lib/goldPrice.server";
 import { recentActivity, recentRuns } from "../lib/store.server";
 import { connectionSummary } from "../lib/stores.server";
-import { karatPrices, productOverview, PURITIES } from "../lib/pricing";
+import {
+  assignedCollectionIds,
+  karatPrices,
+  productOverview,
+  PURITIES,
+} from "../lib/pricing";
+import { planSettings } from "../lib/plans";
 import { VARIABLES } from "../lib/formula";
 
 export const meta = () => [{ title: "KaratFlow" }];
@@ -34,10 +40,15 @@ export const loader = async ({ request }) => {
       connectionSummary(ctx.shopDomain),
       // Real product totals. If Shopify can't be read, the dashboard still loads.
       ctx.store
-        .listProducts()
+        .listProducts({
+          collectionIds: assignedCollectionIds(
+            planSettings(ctx.settings, ctx.plan),
+          ),
+        })
         .then((products) => {
-          const prices = karatPrices(ctx.live, ctx.settings);
-          const o = productOverview(products, ctx.settings, prices, {
+          const settings = planSettings(ctx.settings, ctx.plan);
+          const prices = karatPrices(ctx.live, settings);
+          const o = productOverview(products, settings, prices, {
             taxesIncluded: ctx.shopInfo.taxesIncluded,
           });
           const metals = { gold: 0, silver: 0 };

@@ -237,6 +237,7 @@ export function useSettingsForm(initial, keys, url) {
     save,
     saving: busyIntent === "save",
     dirty,
+    saved,
     discard: () => setSettings(saved),
     notice,
     setNotice,
@@ -646,6 +647,8 @@ export function MakingBreakdown({ row: r }) {
     lines.unshift(`Weight tier: from ${num.format(r.makingTier.from)} g`);
   if (r.pieceDiscount > 0)
     lines.push(`Discount per piece −${money.format(r.pieceDiscount)}`);
+  if (r.formulaMatchedBy && r.formulaName)
+    lines.push(`Formula: ${r.formulaName} (by ${r.formulaMatchedBy})`);
   return (
     <BlockStack gap="050">
       <Text as="span">
