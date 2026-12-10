@@ -33,6 +33,14 @@ import {
   parseFormula,
   validateFormula,
 } from "../lib/formula";
+import {
+  CLARITIES,
+  COLOURS,
+  MAX_DIAMOND_BANDS,
+  diamondValue,
+  newBand,
+  parseGridText,
+} from "../lib/diamonds";
 import { UpgradeNotice, useShop } from "./ui";
 import { UPGRADE } from "../lib/plans";
 
@@ -638,6 +646,300 @@ function WeightTiers({ group: g, currency, onChange }) {
         )}
       </BlockStack>
     </Box>
+  );
+}
+
+const cellInput = {
+  width: "100%",
+  minWidth: 52,
+  boxSizing: "border-box",
+  padding: "4px 6px",
+  border: "1px solid var(--p-color-border)",
+  borderRadius: 6,
+  font: "inherit",
+  fontSize: 13,
+  textAlign: "right",
+};
+
+/**
+ * Diamond prices: a price per carat for every colour (D-M) x clarity (IF-I3), by
+ * stone size band. Products give their diamonds in metafields.
+ */
+export function DiamondsCard({ settings, setSettings, usdRate }) {
+  const { money, currency } = useShop();
+  const d = settings.diamonds || { enabled: false, currency: "USD", bands: [] };
+  const [bandIdx, setBandIdx] = useState(0);
+  const [newFrom, setNewFrom] = useState("");
+  const [pasteOpen, setPasteOpen] = useState(false);
+  const [pasteText, setPasteText] = useState("");
+  const [pasteError, setPasteError] = useState(null);
+  const bands = d.bands || [];
+  const idx = Math.min(bandIdx, Math.max(0, bands.length - 1));
+  const band = bands[idx];
+  const unit = d.currency === "store" ? currency : "USD";
+
+  const update = (patch) =>
+    setSettings((s) => ({ ...s, diamonds: { ...d, ...patch } }));
+  const setBands = (next) => update({ bands: next });
+  const setCell = (c, q, v) =>
+    setBands(
+      bands.map((b, i) =>
+        i === idx
+          ? {
+              ...b,
+              prices: { ...b.prices, [c]: { ...b.prices[c], [q]: v } },
+            }
+          : b,
+      ),
+    );
+  const addBand = () => {
+    const from = Number(newFrom);
+    if (!(from >= 0) || newFrom === "") return;
+    if (bands.some((b) => Number(b.from) === from)) return;
+    const next = [...bands, newBand(from)].sort(
+      (a, b) => Number(a.from) - Number(b.from),
+    );
+    setBands(next);
+    setBandIdx(next.findIndex((b) => Number(b.from) === from));
+    setNewFrom("");
+  };
+  const removeBand = () => {
+    setBands(bands.filter((_, i) => i !== idx));
+    setBandIdx(Math.max(0, idx - 1));
+  };
+  const fillFromPaste = () => {
+    const res = parseGridText(pasteText);
+    if (res.error) return setPasteError(res.error);
+    setBands(
+      bands.map((b, i) => (i === idx ? { ...b, prices: res.prices } : b)),
+    );
+    setPasteError(null);
+    setPasteText("");
+    setPasteOpen(false);
+  };
+
+  const formula = activeFormulaOf(settings);
+  let usesStone = true;
+  try {
+    usesStone = parseFormula(formula.expression).variables.includes(
+      "stone_cost",
+    );
+  } catch {
+    usesStone = true;
+  }
+
+  // Live example: 10 stones, 0.5 ct in total, G / VS1.
+  const example =
+    d.enabled && bands.length
+      ? diamondValue(
+          d,
+          { carat: 0.5, count: 10, colour: "G", clarity: "VS1" },
+          usdRate,
+        )
+      : null;
+
+  return (
+    <Card>
+      <BlockStack gap="300">
+        <BlockStack gap="100">
+          <Text as="h2" variant="headingMd">
+            Diamond prices
+          </Text>
+          <Text as="p" tone="subdued">
+            Price diamonds by carat weight, colour and clarity. A piece&apos;s
+            diamond value = total carats × the price per carat for its stone
+            size, colour and clarity. It is added through the{" "}
+            <code>stone_cost</code> building block of your formula.
+          </Text>
+        </BlockStack>
+        <Checkbox
+          label="Price diamonds from this table"
+          checked={d.enabled}
+          onChange={(enabled) =>
+            update({
+              enabled,
+              bands: enabled && !bands.length ? [newBand(0)] : bands,
+            })
+          }
+        />
+        {d.enabled && (
+          <BlockStack gap="300">
+            {!usesStone && (
+              <Banner tone="warning">
+                Your formula &quot;{formula.name}&quot; doesn&apos;t use{" "}
+                <code>stone_cost</code>, so diamond values are not added to
+                prices yet. Choose &quot;Full cost plus profit&quot; or add{" "}
+                <code>+ stone_cost</code> to your formula.
+              </Banner>
+            )}
+            <Select
+              label="Prices per carat are in"
+              options={[
+                {
+                  label: `US dollars, converted to ${currency} at the live rate`,
+                  value: "USD",
+                },
+                { label: `${currency} (no conversion)`, value: "store" },
+              ]}
+              value={d.currency}
+              onChange={(c) => update({ currency: c })}
+              helpText={
+                d.currency !== "store" && usdRate > 0 && currency !== "USD"
+                  ? `Today: 1 USD = ${money.format(usdRate)}`
+                  : undefined
+              }
+            />
+            <BlockStack gap="100">
+              <Text as="h3" variant="headingSm">
+                Stone size bands
+              </Text>
+              <Text as="p" variant="bodySm" tone="subdued">
+                Size per stone (total carats ÷ number of stones), from this size
+                and up. Each band has its own price table.
+              </Text>
+            </BlockStack>
+            <InlineStack gap="200" wrap blockAlign="center">
+              {bands.map((b, i) => (
+                <Button
+                  key={b.from}
+                  pressed={i === idx}
+                  onClick={() => setBandIdx(i)}
+                >
+                  {`From ${Number(b.from).toFixed(2)} ct`}
+                </Button>
+              ))}
+              {bands.length < MAX_DIAMOND_BANDS && (
+                <div style={{ width: 200 }}>
+                  <TextField
+                    label="New band from"
+                    labelHidden
+                    type="number"
+                    placeholder="e.g. 0.30"
+                    suffix="ct"
+                    value={newFrom}
+                    onChange={setNewFrom}
+                    autoComplete="off"
+                    connectedRight={
+                      <Button onClick={addBand} disabled={newFrom === ""}>
+                        Add band
+                      </Button>
+                    }
+                  />
+                </div>
+              )}
+            </InlineStack>
+            {band && (
+              <BlockStack gap="200">
+                <InlineStack align="space-between" blockAlign="center">
+                  <Text as="p" fontWeight="semibold">
+                    {`Stones from ${Number(band.from).toFixed(2)} ct${bands[idx + 1] ? ` to under ${Number(bands[idx + 1].from).toFixed(2)} ct` : " and up"}: ${unit} per carat`}
+                  </Text>
+                  <InlineStack gap="200">
+                    <Button
+                      variant="plain"
+                      onClick={() => setPasteOpen((o) => !o)}
+                    >
+                      Paste from a spreadsheet
+                    </Button>
+                    {bands.length > 1 && (
+                      <Button
+                        variant="plain"
+                        tone="critical"
+                        onClick={removeBand}
+                      >
+                        Remove band
+                      </Button>
+                    )}
+                  </InlineStack>
+                </InlineStack>
+                <Collapsible open={pasteOpen} id="diamond-paste">
+                  <BlockStack gap="200">
+                    <TextField
+                      label="Copy the 10 × 10 prices from your sheet and paste them here"
+                      helpText="Rows: colours D to M. Columns: clarities IF, VVS1, VVS2, VS1, VS2, SI1, SI2, I1, I2, I3. Header row and colour column are optional."
+                      multiline={5}
+                      value={pasteText}
+                      onChange={setPasteText}
+                      error={pasteError || undefined}
+                      autoComplete="off"
+                    />
+                    <InlineStack>
+                      <Button onClick={fillFromPaste} disabled={!pasteText}>
+                        Fill this table
+                      </Button>
+                    </InlineStack>
+                  </BlockStack>
+                </Collapsible>
+                <div className="gpe-scroll">
+                  <table className="gpe-matrix">
+                    <thead>
+                      <tr>
+                        <th>Colour</th>
+                        {CLARITIES.map((q) => (
+                          <th key={q} style={{ textAlign: "right" }}>
+                            {q}
+                          </th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {COLOURS.map((c) => (
+                        <tr key={c}>
+                          <td>
+                            <Text as="span" fontWeight="semibold">
+                              {c}
+                            </Text>
+                          </td>
+                          {CLARITIES.map((q) => (
+                            <td key={q} style={{ padding: "2px 3px" }}>
+                              <input
+                                aria-label={`${c} ${q} price per carat`}
+                                type="number"
+                                min="0"
+                                style={cellInput}
+                                value={
+                                  band.prices?.[c]?.[q] === "" ||
+                                  band.prices?.[c]?.[q] === undefined
+                                    ? ""
+                                    : String(band.prices[c][q])
+                                }
+                                onChange={(e) => setCell(c, q, e.target.value)}
+                              />
+                            </td>
+                          ))}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </BlockStack>
+            )}
+            <Box
+              background="bg-surface-secondary"
+              padding="300"
+              borderRadius="200"
+            >
+              <Text as="p" variant="bodySm">
+                {example?.value !== undefined
+                  ? `Example: 10 stones, 0.50 ct in total (0.05 ct each), G / VS1 → ${money.format(example.pricePerCarat)} per carat × 0.50 ct = ${money.format(example.value)}`
+                  : example?.error
+                    ? `Example (10 stones, 0.50 ct, G / VS1): ${example.error}.`
+                    : "Fill in the table to see an example."}
+              </Text>
+            </Box>
+            <Text as="p" variant="bodySm" tone="subdued">
+              On each product, add metafields <code>diamond_carat</code> (total
+              carats), <code>diamond_count</code> (number of stones, 1 if
+              empty), <code>diamond_colour</code> (D to M) and{" "}
+              <code>diamond_clarity</code> (IF to I3). FL is priced as IF.
+              Products with a <code>stone_cost</code> metafield keep that value.
+              A product with a missing grade or an empty price box is skipped,
+              never guessed.
+            </Text>
+          </BlockStack>
+        )}
+      </BlockStack>
+    </Card>
   );
 }
 

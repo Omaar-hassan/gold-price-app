@@ -8,6 +8,7 @@ import {
   vatAmount,
 } from "./formula.js";
 import { cleanTimes } from "./schedule.js";
+import { diamondValue, normalizeDiamonds } from "./diamonds.js";
 
 // Pure pricing helpers. Shared by the server (plan + apply) and the dashboard (live karat table).
 // Keep this file free of server-only imports so it can run in the browser and in unit tests.
@@ -144,6 +145,10 @@ export const DEFAULT_SETTINGS = {
   profitPct: 0, // %
   // VAT is added after the formula. basis: "total" (whole price) or "workmanship".
   vat: { enabled: false, pct: 14, basis: "total" },
+  // Diamond price table (see app/lib/diamonds.js). Products give their diamonds in
+  // metafields diamond_carat, diamond_count, diamond_colour, diamond_clarity; the
+  // value feeds the formula's stone_cost building block.
+  diamonds: { enabled: false, currency: "USD", bands: [] },
   // Automatic price updates at these "HH:MM" times (store time zone). Changes over
   // warnChangePct are never applied automatically: they wait for the merchant.
   auto: { enabled: false, times: ["10:00"] },
@@ -261,6 +266,7 @@ export function normalizeSettings(input = {}) {
       pct: Math.max(0, Math.min(100, toNumber(input.vat?.pct, 14))),
       basis: input.vat?.basis === "workmanship" ? "workmanship" : "total",
     },
+    diamonds: normalizeDiamonds(input.diamonds),
     auto: {
       enabled: Boolean(input.auto?.enabled),
       times: input.auto?.times
@@ -770,6 +776,14 @@ const EXTRA_KEYS = {
   profit_pct: ["profit_pct", "profit_margin", "margin"],
 };
 
+// Diamonds on a piece (see app/lib/diamonds.js).
+const DIAMOND_KEYS = {
+  carat: ["diamond_carat", "diamond_carats", "diamond_weight", "diamond_ct"],
+  count: ["diamond_count", "diamond_stones", "stone_count"],
+  colour: ["diamond_colour", "diamond_color"],
+  clarity: ["diamond_clarity"],
+};
+
 // Values the merchant set with the app's Fix form live in this namespace. They win
 // over the same key in any other namespace.
 export const FIX_NAMESPACE = "gold_price";
@@ -902,10 +916,27 @@ export function detectVariant(product, variant) {
     extras[name] = Number.isFinite(n) ? n : null;
   }
 
+  const diamondsRaw = Object.fromEntries(
+    Object.entries(DIAMOND_KEYS).map(([name, keys]) => [
+      name,
+      findMeta(metafields, keys),
+    ]),
+  );
+  const stones =
+    toNumber(String(diamondsRaw.carat ?? "").replace(",", "."), 0) > 0
+      ? {
+          carat: toNumber(String(diamondsRaw.carat).replace(",", "."), 0),
+          count: diamondsRaw.count,
+          colour: diamondsRaw.colour,
+          clarity: diamondsRaw.clarity,
+        }
+      : null;
+
   return {
     metal,
     karat,
     karatSource,
+    stones,
     origin,
     originSource,
     weight,
@@ -1015,6 +1046,21 @@ export function buildPlan(products, settings, prices, options = {}) {
         continue;
       }
 
+      // Diamonds: from the store's price table, unless the product has its own
+      // stone_cost metafield (that always wins).
+      let diamond = null;
+      if (
+        settings.diamonds?.enabled &&
+        d.stones &&
+        (d.extras?.stone_cost === null || d.extras?.stone_cost === undefined)
+      ) {
+        diamond = diamondValue(settings.diamonds, d.stones, prices.usdRate);
+        if (diamond?.error) {
+          skipped.push({ ...base, reason: diamond.error });
+          continue;
+        }
+      }
+
       const mc = makingCharge(
         settings,
         d.karat,
@@ -1029,7 +1075,7 @@ export function buildPlan(products, settings, prices, options = {}) {
         making: makingPerGram,
         making_pct: d.extras?.making_pct ?? settings.makingPct,
         wastage_pct: d.extras?.wastage_pct ?? settings.wastagePct,
-        stone_cost: d.extras?.stone_cost ?? 0,
+        stone_cost: d.extras?.stone_cost ?? diamond?.value ?? 0,
         fixed_fee: d.extras?.fixed_fee ?? settings.fixedFee,
         profit_pct: d.extras?.profit_pct ?? settings.profitPct,
         discount: settings.discountPerPiece,
@@ -1097,6 +1143,19 @@ export function buildPlan(products, settings, prices, options = {}) {
           ? vars.discount
           : 0,
         stoneCost: vars.stone_cost,
+        diamond: diamond
+          ? {
+              carat: diamond.carat,
+              count: diamond.count,
+              colour: diamond.colour,
+              clarity: diamond.clarity,
+              band: diamond.band,
+              pricePerCarat: Math.round(diamond.pricePerCarat * 100) / 100,
+              typedPerCarat: diamond.typedPerCarat,
+              typedCurrency: diamond.typedCurrency,
+              value: diamond.value,
+            }
+          : null,
         preVat: Math.round(calc.preVat * 100) / 100,
         vat: Math.round(calc.vat * 100) / 100,
         newPrice: Math.round(price * 100) / 100,

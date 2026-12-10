@@ -123,6 +123,7 @@ const SETTING_LABELS = {
   fixedFee: "fixed fee",
   profitPct: "profit",
   vat: "VAT",
+  diamonds: "diamond prices",
   auto: "automatic updates",
   priceSource: "gold price source",
   priceRefreshMin: "price check interval",

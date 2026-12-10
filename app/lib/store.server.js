@@ -65,6 +65,10 @@ const PRODUCTS_QUERY = `#graphql
         fixMetal: metafield(namespace: "gold_price", key: "metal") { value }
         fixKarat: metafield(namespace: "gold_price", key: "karat") { value }
         fixOrigin: metafield(namespace: "gold_price", key: "origin") { value }
+        fixDiamondCarat: metafield(namespace: "gold_price", key: "diamond_carat") { value }
+        fixDiamondCount: metafield(namespace: "gold_price", key: "diamond_count") { value }
+        fixDiamondColour: metafield(namespace: "gold_price", key: "diamond_colour") { value }
+        fixDiamondClarity: metafield(namespace: "gold_price", key: "diamond_clarity") { value }
         variants(first: 25) {
           pageInfo { hasNextPage }
           nodes {
@@ -166,6 +170,10 @@ export async function fetchAllProducts(admin) {
             ["metal", p.fixMetal],
             ["karat", p.fixKarat],
             ["origin", p.fixOrigin],
+            ["diamond_carat", p.fixDiamondCarat],
+            ["diamond_count", p.fixDiamondCount],
+            ["diamond_colour", p.fixDiamondColour],
+            ["diamond_clarity", p.fixDiamondClarity],
           ]
             .filter(([, m]) => m?.value)
             .map(([key, m]) => ({
