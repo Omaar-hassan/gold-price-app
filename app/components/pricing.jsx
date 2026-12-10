@@ -19,6 +19,7 @@ import {
   DEFAULT_MAKING_TAG,
   MAKING_TAG_PREFIX,
   MAX_MAKING_GROUPS,
+  MAX_WEIGHT_TIERS,
   PURITIES,
   makingCharge,
   makingTag,
@@ -448,12 +449,20 @@ export function MakingChargesCard({ settings, setSettings }) {
                     </td>
                     {groups.map((g) => (
                       <td key={g.id}>
-                        {rateField(
-                          `${label} ${g.name} making charge`,
-                          g.rates?.[k],
-                          (v) =>
-                            setGroup(g.id, { rates: { ...g.rates, [k]: v } }),
-                          String(settings.makingDefault.rates[k] ?? 0),
+                        {g.tiered ? (
+                          <Text as="span" variant="bodySm" tone="subdued">
+                            By weight tier
+                          </Text>
+                        ) : (
+                          rateField(
+                            `${label} ${g.name} making charge`,
+                            g.rates?.[k],
+                            (v) =>
+                              setGroup(g.id, {
+                                rates: { ...g.rates, [k]: v },
+                              }),
+                            String(settings.makingDefault.rates[k] ?? 0),
+                          )
                         )}
                       </td>
                     ))}
@@ -491,6 +500,14 @@ export function MakingChargesCard({ settings, setSettings }) {
             No karats are switched on. Choose them in Settings.
           </Text>
         )}
+        {groups.map((g) => (
+          <WeightTiers
+            key={g.id}
+            group={g}
+            currency={currency}
+            onChange={(patch) => setGroup(g.id, patch)}
+          />
+        ))}
         {groups.length < MAX_MAKING_GROUPS && (
           <InlineStack gap="200" blockAlign="end">
             <div style={{ flex: 1, maxWidth: 320 }}>
@@ -529,6 +546,98 @@ export function MakingChargesCard({ settings, setSettings }) {
         </Text>
       </BlockStack>
     </Card>
+  );
+}
+
+/**
+ * "Price by weight tier" for one group (bars, coins...): the making charge per gram
+ * goes down as the piece gets heavier. A tier applies from its weight up to the next.
+ */
+function WeightTiers({ group: g, currency, onChange }) {
+  const tiers = g.tiers?.length ? g.tiers : [];
+  const setTiers = (next) => onChange({ tiers: next });
+  const setRow = (i, patch) =>
+    setTiers(tiers.map((t, j) => (j === i ? { ...t, ...patch } : t)));
+  const toggle = (on) =>
+    onChange({
+      tiered: on,
+      tiers: on && !tiers.length ? [{ from: 0, rate: "" }] : tiers,
+    });
+  return (
+    <Box background="bg-surface-secondary" padding="300" borderRadius="200">
+      <BlockStack gap="200">
+        <Checkbox
+          label={`Price ${g.name} by weight tier (bars, coins)`}
+          helpText="The making charge per gram drops as the piece gets heavier. Used for every karat in this group. A piece lighter than the first tier uses the first tier."
+          checked={Boolean(g.tiered)}
+          onChange={toggle}
+        />
+        {g.tiered && (
+          <BlockStack gap="200">
+            <InlineStack gap="200" wrap={false}>
+              <div style={{ width: 170 }}>
+                <Text as="span">From weight</Text>
+              </div>
+              <div style={{ width: 170 }}>
+                <Text as="span">Making charge</Text>
+              </div>
+            </InlineStack>
+            {tiers.map((t, i) => (
+              <InlineStack key={i} gap="200" blockAlign="center" wrap={false}>
+                <div style={{ width: 170 }}>
+                  <TextField
+                    label={`Tier ${i + 1} from weight`}
+                    labelHidden
+                    type="number"
+                    suffix="g and up"
+                    value={t.from === "" ? "" : String(t.from)}
+                    onChange={(from) => setRow(i, { from })}
+                    autoComplete="off"
+                  />
+                </div>
+                <div style={{ width: 170 }}>
+                  <TextField
+                    label={`Tier ${i + 1} making charge`}
+                    labelHidden
+                    type="number"
+                    suffix={`${currency}/g`}
+                    value={t.rate === "" ? "" : String(t.rate)}
+                    onChange={(rate) => setRow(i, { rate })}
+                    autoComplete="off"
+                  />
+                </div>
+                <Button
+                  variant="plain"
+                  tone="critical"
+                  onClick={() => setTiers(tiers.filter((_, j) => j !== i))}
+                  accessibilityLabel={`Remove tier ${i + 1}`}
+                  disabled={tiers.length <= 1}
+                >
+                  Remove
+                </Button>
+              </InlineStack>
+            ))}
+            <InlineStack>
+              <Button
+                onClick={() => {
+                  const last = tiers[tiers.length - 1];
+                  const nextFrom = last ? Number(last.from || 0) * 2 || 1 : 0;
+                  setTiers([...tiers, { from: nextFrom, rate: "" }]);
+                }}
+                disabled={tiers.length >= MAX_WEIGHT_TIERS}
+              >
+                Add tier
+              </Button>
+            </InlineStack>
+            <Text as="p" variant="bodySm" tone="subdued">
+              Example: from 0 g = 20, from 10 g = 15, from 100 g = 10 means a
+              7.5 g bar pays 20 per gram and a 250 g bar pays 10 per gram. The
+              group&apos;s discount still applies to these charges.
+            </Text>
+          </BlockStack>
+        )}
+      </BlockStack>
+    </Box>
   );
 }
 
