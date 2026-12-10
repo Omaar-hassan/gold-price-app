@@ -358,11 +358,13 @@ function parseSettings(text) {
   }
 }
 
-const SHOP_INFO_TTL_MS = 5 * 60 * 1000;
+// Kept short so a change in Shopify (for example a new store currency) shows on the
+// next page load. It only saves repeat reads during one page load or action.
+const SHOP_INFO_TTL_MS = 10 * 1000;
 const shopInfoCache = new Map(); // shop -> { info, at }
 
 /**
- * The store facts pricing depends on, read from Shopify (cached 5 minutes per shop):
+ * The store facts pricing depends on, read from Shopify (cached 10 seconds per shop):
  * - currency: the store currency (shop.currencyCode), which product prices are saved
  *   in. All prices the app writes are in this currency. null = could not be read.
  * - taxesIncluded: Shopify's "Include tax in product prices" setting.
