@@ -19,6 +19,7 @@ import {
   runLabel,
   usePageAction,
   useShop,
+  UpdatesTabs,
 } from "../components/ui";
 import { loadContext, pageAction } from "../lib/pages.server";
 import { getRun, recentActivity, recentRuns } from "../lib/store.server";
@@ -162,10 +163,11 @@ export default function History() {
   return (
     <AppPage
       shop={data.shop}
-      title="History"
+      title="Price Updates"
       subtitle="Every price update, with undo for the latest one"
     >
       <BlockStack gap="400">
+        <UpdatesTabs selected="history" />
         <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
         {data.detail && <RunDetail detail={data.detail} />}
         <HistoryTable

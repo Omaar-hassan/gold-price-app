@@ -26,6 +26,7 @@ import {
   UpgradeNotice,
   usePageAction,
   useShop,
+  UpdatesTabs,
 } from "../components/ui";
 import { activeFormulaOf } from "../components/pricing";
 import { loadContext, pageAction } from "../lib/pages.server";
@@ -257,6 +258,7 @@ export default function PriceUpdates() {
       }}
     >
       <BlockStack gap="400">
+        <UpdatesTabs selected="updates" />
         <ShopAlerts live={live} settings={settings} shop={data.shop} />
         <NoticeBanner notice={notice} onDismiss={() => setNotice(null)} />
         {!preview && (
@@ -308,7 +310,7 @@ export default function PriceUpdates() {
                     {settings.vat.enabled && data.taxesIncluded !== false
                       ? `+ VAT ${settings.vat.pct}% on ${settings.vat.basis === "workmanship" ? "workmanship" : "the total"}, then rounded.`
                       : "Then rounded. No VAT."}{" "}
-                    Change it on the <Link to="/app/pricing">Pricing</Link>{" "}
+                    Change it on the <Link to="/app/pricing">Formula</Link>{" "}
                     page, or the prices per gram on{" "}
                     <Link to="/app/rates">Metal Rates</Link>.
                   </Text>

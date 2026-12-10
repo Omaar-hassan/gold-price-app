@@ -4,6 +4,7 @@ import { useLoaderData, useRouteError } from "@remix-run/react";
 import {
   BlockStack,
   Card,
+  Checkbox,
   InlineGrid,
   Layout,
   Text,
@@ -48,11 +49,48 @@ export const loader = async ({ request }) => {
 export const action = pageAction;
 
 const KEYS = [
+  "includeKarats",
   "premiumPct",
   "silverPremiumPct",
   "usdEgpOverride",
   "karatOverrides",
 ];
+
+/** Which karats and purities get new prices (moved here from Settings). */
+function KaratsCard({ settings, set }) {
+  const toggle = (k, on) =>
+    set(
+      "includeKarats",
+      on
+        ? [...new Set([...settings.includeKarats, k])]
+        : settings.includeKarats.filter((x) => x !== k),
+    );
+  return (
+    <Card>
+      <BlockStack gap="300">
+        <BlockStack gap="100">
+          <Text as="h2" variant="headingMd">
+            Karats to update
+          </Text>
+          <Text as="p" tone="subdued">
+            Only products with these karats or purities get new prices. The
+            others are left alone.
+          </Text>
+        </BlockStack>
+        <InlineGrid columns={{ xs: 2, sm: 3, md: 5 }} gap="200">
+          {PURITIES.map((p) => (
+            <Checkbox
+              key={p.key}
+              label={p.metal === "silver" ? p.label : `Gold ${p.label}`}
+              checked={settings.includeKarats.includes(p.key)}
+              onChange={(on) => toggle(p.key, on)}
+            />
+          ))}
+        </InlineGrid>
+      </BlockStack>
+    </Card>
+  );
+}
 
 function PriceTable({ settings, setSettings, prices }) {
   const { currency } = useShop();
@@ -155,6 +193,7 @@ export default function MetalRates() {
         />
         <KaratCards prices={prices} settings={settings} />
         <PriceSourceCard initial={data} live={live} onChanged={refresh} />
+        <KaratsCard settings={settings} set={set} />
 
         <Layout>
           <Layout.Section>
@@ -213,8 +252,8 @@ export default function MetalRates() {
                   </Text>
                   <Text as="p" variant="bodySm" tone="subdued">
                     Leave a manual price empty to follow the live price, or type
-                    a price to fix it. Faded rows are karats switched off in
-                    Settings.
+                    a price to fix it. Faded rows are karats switched off under
+                    Karats to update.
                   </Text>
                 </BlockStack>
                 <PriceTable

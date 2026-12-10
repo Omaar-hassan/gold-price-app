@@ -18,6 +18,7 @@ import {
   InlineGrid,
   InlineStack,
   Page,
+  Tabs,
   Text,
   Thumbnail,
   useIndexResourceState,
@@ -111,6 +112,24 @@ export function AppPage({ shop, title, hideHeader, children, ...pageProps }) {
         <Box paddingBlockEnd="800" />
       </Page>
     </ShopContext.Provider>
+  );
+}
+
+/** Price Updates and History share one menu item, with a tab for each. */
+const UPDATE_TABS = [
+  { id: "updates", content: "Preview and apply", url: "/app/updates" },
+  { id: "history", content: "History", url: "/app/history" },
+];
+export function UpdatesTabs({ selected }) {
+  return (
+    <Tabs
+      tabs={UPDATE_TABS}
+      selected={Math.max(
+        0,
+        UPDATE_TABS.findIndex((t) => t.id === selected),
+      )}
+      onSelect={() => {}}
+    />
   );
 }
 
@@ -299,8 +318,9 @@ export function ShopAlerts({ live, settings, shop, savedCurrency }) {
           <p>
             Your saved amounts (making charges, fees, discount, manual prices)
             were entered in {saved}, but your store now uses {currency}. Check
-            the amounts on the Metal Rates and Pricing pages, then press Save to
-            confirm they are in {currency}. Price updates are paused until then.
+            the amounts on the Metal Rates, Formula and Charges pages, then
+            press Save to confirm they are in {currency}. Price updates are
+            paused until then.
           </p>
         </Banner>
       )}
@@ -458,7 +478,7 @@ export function KaratCards({ prices, settings, onlyIncluded = false }) {
   if (!list.length)
     return (
       <Text as="p" tone="subdued">
-        No karats are switched on. Choose them in Settings.
+        No karats are switched on. Choose them on Metal Rates.
       </Text>
     );
   const card = (p) => {
