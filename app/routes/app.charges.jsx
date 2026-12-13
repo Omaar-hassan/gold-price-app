@@ -17,7 +17,7 @@ import {
 import { loadContext, pageAction } from "../lib/pages.server";
 import { karatPrices } from "../lib/pricing";
 
-export const meta = () => [{ title: "Charges · KaratFlow" }];
+export const meta = () => [{ title: "Charges · Jewelry Evaluator" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
   formMethod ? false : defaultShouldRevalidate;
 

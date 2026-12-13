@@ -32,7 +32,7 @@ import { connectionSummary } from "../lib/stores.server";
 import { canEncrypt } from "../lib/crypto.server";
 import { UPGRADE } from "../lib/plans";
 
-export const meta = () => [{ title: "Settings · KaratFlow" }];
+export const meta = () => [{ title: "Settings · Jewelry Evaluator" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
   formMethod ? false : defaultShouldRevalidate;
 

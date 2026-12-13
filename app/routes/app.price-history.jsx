@@ -41,7 +41,7 @@ import {
   variantHistory,
 } from "../lib/store.server";
 
-export const meta = () => [{ title: "Price history · KaratFlow" }];
+export const meta = () => [{ title: "Price history · Jewelry Evaluator" }];
 
 const VARIANT_GID = /^gid:\/\/shopify\/ProductVariant\/\d+$/;
 

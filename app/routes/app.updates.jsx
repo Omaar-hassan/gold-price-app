@@ -33,7 +33,7 @@ import { loadContext, pageAction } from "../lib/pages.server";
 import { autoSummary } from "../lib/auto.server";
 import { karatPrices } from "../lib/pricing";
 
-export const meta = () => [{ title: "Price Updates · KaratFlow" }];
+export const meta = () => [{ title: "Price Updates · Jewelry Evaluator" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
   formMethod ? false : defaultShouldRevalidate;
 

@@ -1,4 +1,4 @@
-// Plan page: the store's KaratFlow plan and what each plan includes. Shopify hosts
+// Plan page: the store's Jewelry Evaluator plan and what each plan includes. Shopify hosts
 // the page where the merchant picks a plan and approves the charge (Shopify App
 // Pricing), so "Choose plan" opens that page; Shopify sends the merchant back here.
 import { json } from "@remix-run/node";
@@ -20,7 +20,7 @@ import { shopifyConnector } from "../lib/connectors/shopify.server";
 import { getShopPlan, planSelectionUrl } from "../lib/billing.server";
 import { PLAN_ORDER, PLANS } from "../lib/plans";
 
-export const meta = () => [{ title: "Plan · KaratFlow" }];
+export const meta = () => [{ title: "Plan · Jewelry Evaluator" }];
 
 export const loader = async ({ request }) => {
   const { admin, session } = await authenticate.admin(request);
@@ -88,7 +88,7 @@ export default function PlanPage() {
     <AppPage
       shop={data.shop}
       title="Plan"
-      subtitle="Your KaratFlow plan and what each plan includes"
+      subtitle="Your Jewelry Evaluator plan and what each plan includes"
     >
       <PlanBody data={data} />
     </AppPage>

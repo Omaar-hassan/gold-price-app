@@ -19,7 +19,7 @@ export default function App() {
   return (
     <div className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>KaratFlow</h1>
+        <h1 className={styles.heading}>Jewelry Evaluator</h1>
         <p className={styles.text}>
           Keep your gold and silver jewelry prices in step with the live metal
           price.
