@@ -1,4 +1,4 @@
-# KaratFlow
+# Jewelry Evaluator
 
 Shopify app that keeps jewelry prices in sync with the global gold price.
 

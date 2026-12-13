@@ -2,7 +2,7 @@
 // The contact address comes from SUPPORT_EMAIL on the server.
 import { useLoaderData } from "@remix-run/react";
 
-export const meta = () => [{ title: "Privacy policy · KaratFlow" }];
+export const meta = () => [{ title: "Privacy policy · Jewelry Evaluator" }];
 
 export const loader = () => ({
   email: process.env.SUPPORT_EMAIL || "",
@@ -16,17 +16,17 @@ const box = {
   fontFamily:
     "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
   lineHeight: 1.6,
-  color: "#171A20",
+  color: "#353535",
 };
 
 export default function Privacy() {
   const { email, updated } = useLoaderData();
   return (
     <main style={box}>
-      <h1>KaratFlow privacy policy</h1>
+      <h1>Jewelry Evaluator privacy policy</h1>
       <p>Last updated: {updated}</p>
       <p>
-        KaratFlow is a Shopify app that updates product prices from the live
+        Jewelry Evaluator is a Shopify app that updates product prices from the live
         gold and silver price. This policy explains what the app stores and why.
       </p>
       <h2>What we store</h2>
@@ -36,7 +36,7 @@ export default function Privacy() {
           so it can read and update your products.
         </li>
         <li>
-          Your KaratFlow settings: pricing formulas, making charges, safety
+          Your Jewelry Evaluator settings: pricing formulas, making charges, safety
           rules and schedules.
         </li>
         <li>
@@ -54,7 +54,7 @@ export default function Privacy() {
       </ul>
       <h2>What we don&apos;t store</h2>
       <p>
-        KaratFlow does not read or store your customers&apos; personal data or
+        Jewelry Evaluator does not read or store your customers&apos; personal data or
         orders.
       </p>
       <h2>Who we share it with</h2>
@@ -65,7 +65,7 @@ export default function Privacy() {
       </p>
       <h2>Deleting your data</h2>
       <p>
-        When you uninstall KaratFlow, saved API keys are deleted right away.
+        When you uninstall Jewelry Evaluator, saved API keys are deleted right away.
         Shopify then asks us to delete all of your store&apos;s data, and we do
         so within 48 hours of that request.
       </p>

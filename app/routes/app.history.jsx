@@ -25,7 +25,7 @@ import { loadContext, pageAction } from "../lib/pages.server";
 import { getRun, recentActivity, recentRuns } from "../lib/store.server";
 import { recentAutoRuns } from "../lib/auto.server";
 
-export const meta = () => [{ title: "History · KaratFlow" }];
+export const meta = () => [{ title: "History · Jewelry Evaluator" }];
 export const shouldRevalidate = ({ formMethod, defaultShouldRevalidate }) =>
   formMethod ? false : defaultShouldRevalidate;
 

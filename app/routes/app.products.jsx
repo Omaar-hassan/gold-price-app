@@ -44,7 +44,7 @@ import { shopFormat } from "../lib/format";
 import { actorOf } from "../lib/pages.server";
 import { shopifyConnector } from "../lib/connectors/shopify.server";
 
-export const meta = () => [{ title: "Products · KaratFlow" }];
+export const meta = () => [{ title: "Products · Jewelry Evaluator" }];
 
 // Read-only overview of every variant: what the app detected and whether it would
 // be priced. It never changes prices; that stays Preview -> Apply on the dashboard.

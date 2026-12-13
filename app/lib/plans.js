@@ -1,4 +1,4 @@
-// KaratFlow's plans. The prices and the free trial live in the Shopify Partner
+// Jewelry Evaluator's plans. The prices and the free trial live in the Shopify Partner
 // Dashboard (Shopify App Pricing): Shopify shows the plan page and charges the
 // merchant. This file only says what each plan may do, so the app can limit it.
 // To change a limit, change it here.
